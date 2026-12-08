@@ -1,225 +1,124 @@
-import { useState, useEffect } from 'react'
-import { EyeIcon, EyeOffIcon, MonitorIcon, SunIcon, MoonIcon, BrainIcon, CalendarIcon, AlertTriangleIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { useSettings, useStorageData } from '../../hooks/useStorage'
 import { createDefaultData } from '../../lib/storage'
+import { DEFAULT_DAILY_GOAL } from '../../lib/stats'
+import { PRIVACY_URL } from '../../lib/links'
+import type { Settings as SettingsType } from '../../lib/types'
 import { BackupPanel } from '../../components/BackupPanel'
 import { NotionSyncPanel } from '../../components/NotionSyncPanel'
-import type { Settings as SettingsType } from '../../lib/types'
+import { Button, PageHeader, Panel, Segmented } from '../../components/ui'
+import { cx, inputClass } from '../../components/cx'
 
-function InputField({
-  value,
-  onChange,
-  placeholder,
-  isPassword,
-  showValue,
-  type = 'text'
-}: {
-  value: string
-  onChange: (v: string) => void
-  placeholder?: string
-  isPassword?: boolean
-  showValue?: boolean
-  type?: string
-}) {
+function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <input
-      type={isPassword && !showValue ? 'password' : type}
-      value={value}
-      onChange={e => onChange(e.target.value)}
-      placeholder={placeholder}
-      className="text-sm bg-[var(--surface-input)] border border-[var(--border-default)] rounded-lg px-3 py-2 text-[var(--text-primary)] w-64 outline-none focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/50 focus-visible:ring-offset-1 placeholder:text-[var(--text-tertiary)] transition-all"
-    />
+    <div className="flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0 border-b border-rule last:border-0">
+      <div className="min-w-0 max-w-md">
+        <p className="text-body text-ink">{label}</p>
+        {hint && <p className="text-caption text-graphite mt-0.5">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** Keeps its own draft so typing doesn't write the key on every keystroke. */
+function ClaudeKeyField({ initial, onSave }: { initial: string; onSave: (key: string) => Promise<void> }) {
+  const [draft, setDraft] = useState(initial)
+  const [visible, setVisible] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+
+  async function save() {
+    await onSave(draft.trim())
+    setStatus(draft.trim() ? 'Key saved' : 'Key removed')
+    setTimeout(() => setStatus(null), 2000)
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      {status && <span role="status" className="text-caption text-ok">{status}</span>}
+      <input
+        type={visible ? 'text' : 'password'}
+        value={draft}
+        onChange={e => setDraft(e.target.value)}
+        placeholder="sk-ant-…"
+        aria-label="Anthropic API key"
+        autoComplete="off"
+        spellCheck={false}
+        className={cx(inputClass, 'w-56 font-mono text-caption')}
+      />
+      <Button size="sm" variant="ghost" onClick={() => setVisible(v => !v)}>
+        {visible ? 'Hide' : 'Show'}
+      </Button>
+      <Button size="sm" variant="primary" disabled={draft.trim() === initial} onClick={save}>
+        Save key
+      </Button>
+    </div>
   )
 }
 
 export function Settings() {
   const { settings, loading, updateSettings } = useSettings()
   const { data, updateData } = useStorageData()
-  const [claudeKey, setClaudeKey] = useState(settings.claudeApiKey)
-  const [theme, setTheme] = useState<SettingsType['theme']>(settings.theme)
-  const [targetCompany, setTargetCompany] = useState(settings.targetCompany || '')
-  const [showKeys, setShowKeys] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [generatingInsight, setGeneratingInsight] = useState(false)
-  const [insightError, setInsightError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!loading) {
-      setClaudeKey(settings.claudeApiKey)
-      setTheme(settings.theme || 'system')
-      setTargetCompany(settings.targetCompany || '')
-    }
-  }, [settings, loading])
+  const set = (patch: Partial<SettingsType>) => updateSettings(prev => ({ ...prev, ...patch }))
 
-  async function handleSave() {
-    setSaving(true)
-    await updateSettings(prev => ({
-      ...prev,
-      claudeApiKey: claudeKey.trim(),
-      theme,
-      targetCompany: targetCompany.trim() || undefined,
-    }))
-    setSaving(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
-  }
-
-  async function handleGenerateInsight() {
-    if (!settings.claudeApiKey) return
-    setGeneratingInsight(true)
-    setInsightError(null)
-    // Loaded on demand: the Anthropic SDK is only needed when AI is used.
-    const { ClaudeError, generateInsight } = await import('../../lib/claude')
-    try {
-      const insight = await generateInsight(
-        {
-          submissions: data.submissions,
-          problems: Object.values(data.problems),
-          streak: data.streak,
-        },
-        settings.claudeApiKey
-      )
-      await updateData(prev => ({ ...prev, insight }))
-    } catch (err) {
-      setInsightError(err instanceof ClaudeError ? err.message : 'Could not generate an insight. Try again.')
-    }
-    setGeneratingInsight(false)
-  }
-
-  async function handleResetAll() {
-    if (window.confirm('Are you absolutely sure you want to reset all data? This cannot be undone.')) {
+  async function resetAll() {
+    if (window.confirm('Delete every submission, problem, streak and review from this browser? This cannot be undone. Export a backup first if you might want it.')) {
       await updateData(() => createDefaultData())
     }
   }
 
   return (
-    <div className="max-w-2xl pb-10">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight">Settings</h1>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setShowKeys(v => !v)}
-            className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+    <div className="max-w-3xl pb-10 space-y-5">
+      <PageHeader title="Settings" description="Changes save as you make them. Everything is stored in this browser." />
+
+      <Panel title="Practice">
+        <Row label="Daily goal" hint="Problems to solve each day. Shown on the Overview and in the popup.">
+          <select
+            aria-label="Daily goal"
+            value={settings.dailyGoal ?? DEFAULT_DAILY_GOAL}
+            onChange={e => set({ dailyGoal: Number(e.target.value) })}
+            className={inputClass}
           >
-            {showKeys ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
-            {showKeys ? 'Hide keys' : 'Show keys'}
-          </button>
-          {saved && <span className="text-xs text-[var(--success)] font-medium">Saved!</span>}
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--accent)] rounded-lg px-4 py-2 cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Save changes'}
-          </button>
-        </div>
-      </div>
+            {[1, 2, 3, 4, 5, 6, 8, 10].map(n => (
+              <option key={n} value={n}>{n} a day</option>
+            ))}
+          </select>
+        </Row>
+        <Row label="Theme">
+          <Segmented
+            label="Theme"
+            value={settings.theme}
+            onChange={theme => set({ theme })}
+            options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]}
+          />
+        </Row>
+      </Panel>
 
       <NotionSyncPanel data={data} updateData={updateData} />
 
-      <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl mb-4">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-3">
-          <MonitorIcon size={18} className="text-[var(--text-tertiary)]" />
-          <h2 className="text-sm font-medium text-[var(--text-primary)]">Preferences</h2>
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-0">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Theme</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Choose your preferred appearance</div>
-          </div>
-          <div className="flex bg-[var(--surface-input)] p-1 rounded-lg">
-            {(['light', 'dark', 'system'] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTheme(t)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-                  theme === t
-                    ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {t === 'light' ? <SunIcon size={14} /> : t === 'dark' ? <MoonIcon size={14} /> : <MonitorIcon size={14} />}
-                <span className="capitalize ml-0.5">{t}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl mb-4">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-3">
-          <CalendarIcon size={18} className="text-[var(--text-tertiary)]" />
-          <h2 className="text-sm font-medium text-[var(--text-primary)]">Goals & Tracking</h2>
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-0">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Target Company</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Focus your practice on a specific employer</div>
-          </div>
-          <InputField
-            value={targetCompany}
-            onChange={setTargetCompany}
-            placeholder="e.g. Google, Meta"
-          />
-        </div>
-      </div>
-
-      <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl mb-4">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-3">
-          <BrainIcon size={18} className="text-[var(--text-tertiary)]" />
-          <h2 className="text-sm font-medium text-[var(--text-primary)]">AI Insights</h2>
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-0">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Claude API Key</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Required to generate personalized insights</div>
-          </div>
-          <InputField
-            value={claudeKey}
-            onChange={setClaudeKey}
-            placeholder="sk-ant-..."
-            isPassword
-            showValue={showKeys}
-          />
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-0">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Generate Insight</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Analyze your recent submissions for patterns</div>
-            {insightError && <div role="alert" className="text-xs text-[var(--danger)] mt-1">{insightError}</div>}
-          </div>
-          <button
-            onClick={handleGenerateInsight}
-            disabled={!settings.claudeApiKey || generatingInsight}
-            className="text-xs font-medium text-[var(--accent)] border border-[var(--accent-border)] bg-[var(--accent-soft)] rounded-lg px-3 py-1.5 cursor-pointer hover:brightness-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {generatingInsight ? 'Generating...' : 'Generate manually'}
-          </button>
-        </div>
-      </div>
+      <Panel title="AI coach (optional)">
+        <Row
+          label="Anthropic API key"
+          hint={
+            <>
+              Adds a weekly review and practice suggestions to the Overview. Only stats such as counts, topics and
+              difficulties are sent, never your code or notes.{' '}
+              <a href={PRIVACY_URL} target="_blank" rel="noreferrer" className="text-pen hover:underline">Privacy details</a>
+            </>
+          }
+        >
+          {!loading && <ClaudeKeyField key={settings.claudeApiKey} initial={settings.claudeApiKey} onSave={key => set({ claudeApiKey: key })} />}
+        </Row>
+      </Panel>
 
       <BackupPanel data={data} updateData={updateData} />
 
-      <div className="bg-[var(--danger-soft)] border border-[var(--danger)]/20 rounded-xl mb-4">
-        <div className="px-5 py-4 border-b border-[var(--danger)]/10 flex items-center gap-3">
-          <AlertTriangleIcon size={18} className="text-[var(--danger)]" />
-          <h2 className="text-sm font-medium text-[var(--danger)]">Danger Zone</h2>
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Clear all data</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Reset all local submissions, problems, and streaks</div>
-          </div>
-          <button
-            onClick={handleResetAll}
-            className="text-xs text-[var(--danger)] border border-[var(--danger)]/30 rounded-lg px-3 py-1.5 hover:bg-[var(--danger)]/10 transition-colors"
-          >
-            Clear all data
-          </button>
-        </div>
-      </div>
-
+      <Panel title="Delete data">
+        <Row label="Delete all LeetTrack data" hint="Removes submissions, problems, streaks and reviews from this browser. Your Notion database is not touched.">
+          <Button variant="danger" onClick={resetAll}>Delete all data</Button>
+        </Row>
+      </Panel>
     </div>
   )
 }
