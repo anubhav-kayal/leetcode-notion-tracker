@@ -16,10 +16,12 @@ import { Companies } from './pages/Companies'
 import { Interviews } from './pages/Interviews'
 import { Review } from './pages/Review'
 import { Settings } from './pages/Settings'
+import { Welcome } from './pages/Welcome'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <HashRouter>
     <Routes>
+      <Route path="/welcome" element={<Welcome />} />
       <Route element={<DashboardLayout />}>
         <Route path="/" element={<Overview />} />
         <Route path="/history" element={<History />} />
