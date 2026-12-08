@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { EyeIcon, EyeOffIcon, MonitorIcon, SunIcon, MoonIcon, BrainIcon, CalendarIcon, AlertTriangleIcon } from 'lucide-react'
 import { useSettings, useStorageData } from '../../hooks/useStorage'
-import { generateInsight } from '../../lib/claude'
 import { createDefaultData } from '../../lib/storage'
 import { BackupPanel } from '../../components/BackupPanel'
 import { NotionSyncPanel } from '../../components/NotionSyncPanel'
@@ -43,6 +42,7 @@ export function Settings() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [generatingInsight, setGeneratingInsight] = useState(false)
+  const [insightError, setInsightError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!loading) {
@@ -68,19 +68,21 @@ export function Settings() {
   async function handleGenerateInsight() {
     if (!settings.claudeApiKey) return
     setGeneratingInsight(true)
+    setInsightError(null)
+    // Loaded on demand: the Anthropic SDK is only needed when AI is used.
+    const { ClaudeError, generateInsight } = await import('../../lib/claude')
     try {
       const insight = await generateInsight(
         {
           submissions: data.submissions,
           problems: Object.values(data.problems),
           streak: data.streak,
-          totalSolved: data.totalSolved,
         },
         settings.claudeApiKey
       )
       await updateData(prev => ({ ...prev, insight }))
     } catch (err) {
-      console.error('Failed to generate insight:', err)
+      setInsightError(err instanceof ClaudeError ? err.message : 'Could not generate an insight. Try again.')
     }
     setGeneratingInsight(false)
   }
@@ -185,6 +187,7 @@ export function Settings() {
           <div>
             <div className="text-sm text-[var(--text-primary)]">Generate Insight</div>
             <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Analyze your recent submissions for patterns</div>
+            {insightError && <div role="alert" className="text-xs text-[var(--danger)] mt-1">{insightError}</div>}
           </div>
           <button
             onClick={handleGenerateInsight}

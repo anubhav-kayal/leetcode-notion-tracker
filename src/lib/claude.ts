@@ -1,194 +1,119 @@
-import type { Submission, ProblemRecord } from './types'
+import Anthropic from '@anthropic-ai/sdk'
+import type { ProblemRecord, Submission } from './types'
+
+/**
+ * Optional AI coaching with the user's own Anthropic API key.
+ * Only aggregate stats and recent problem titles/verdicts are sent;
+ * code and personal notes never leave the browser through this path.
+ */
+
+export const CLAUDE_MODEL = 'claude-opus-5-5'
 
 export interface InsightResult {
   text: string
   generatedAt: number
 }
 
-interface InsightRequest {
+export interface CoachInput {
   submissions: Submission[]
   problems: ProblemRecord[]
   streak: number
-  totalSolved: number
 }
 
-const ANTHROPIC_API = 'https://api.anthropic.com/v1/messages'
+/** A user-facing failure (bad key, rate limit, refusal…). */
+export class ClaudeError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ClaudeError'
+  }
+}
 
-const SYSTEM_PROMPT = `You are a LeetCode coach analyzing a developer's submission history.
-Provide a concise, actionable insight (2-3 sentences) about:
-1. Their overall progress and consistency
-2. Areas for improvement (specific patterns you notice)
-3. One specific recommendation for tomorrow
+const SYSTEM_PROMPT = `You are a friendly DSA coach for a student practising on LeetCode.
+Reply in 2-4 short sentences of plain text (no markdown, no lists).
+Be specific to the numbers you are given, encouraging but honest, and end with one concrete thing to practise next.`
 
-Be encouraging but honest. Focus on patterns in difficulty, frequency, and results.`
+function summarize({ submissions, problems, streak }: CoachInput, since?: number): string {
+  const subs = since ? submissions.filter(s => s.timestamp >= since) : submissions
+  const solved = problems.filter(p => p.status === 'Solved')
+  const byDifficulty = (d: string) => solved.filter(p => p.difficulty === d).length
+  const accepted = subs.filter(s => s.result === 'Accepted').length
 
-function buildPrompt(data: InsightRequest): string {
-  const unsolved = Object.values(data.problems).filter(p => p.status === 'Attempted')
-  const solved = Object.values(data.problems).filter(p => p.status === 'Solved')
-  const difficulties = Object.values(data.problems).map(p => p.difficulty)
-  const easy = difficulties.filter(d => d === 'Easy').length
-  const medium = difficulties.filter(d => d === 'Medium').length
-  const hard = difficulties.filter(d => d === 'Hard').length
+  const topicTotals = new Map<string, { solved: number; attempted: number }>()
+  for (const p of problems) {
+    for (const t of p.topics ?? []) {
+      const entry = topicTotals.get(t) ?? { solved: 0, attempted: 0 }
+      entry.attempted++
+      if (p.status === 'Solved') entry.solved++
+      topicTotals.set(t, entry)
+    }
+  }
+  const topics = [...topicTotals.entries()]
+    .sort((a, b) => b[1].attempted - a[1].attempted)
+    .slice(0, 8)
+    .map(([t, v]) => `${t} ${v.solved}/${v.attempted}`)
+    .join(', ')
 
   return [
-    `Analyze this LeetCode journey:`,
-    `- Total submissions: ${data.submissions.length}`,
-    `- Problems attempted: ${Object.keys(data.problems).length}`,
-    `- Problems solved: ${solved.length}`,
-    `- Unsolved: ${unsolved.length}`,
-    `- Difficulty breakdown: ${easy} Easy / ${medium} Medium / ${hard} Hard`,
-    `- Current streak: ${data.streak} days`,
-    `- Total solved count: ${data.totalSolved}`,
-    ``,
-    `Submissions (last 10):`,
-    ...data.submissions.slice(-10).map(s =>
-      `  ${s.problemTitle} (${s.difficulty}) — ${s.result} [${s.language}]`
-    ),
-    ``,
-    `Provide a brief, actionable insight.`,
+    `Submissions${since ? ' this week' : ''}: ${subs.length} (${accepted} accepted)`,
+    `Problems solved overall: ${solved.length} (Easy ${byDifficulty('Easy')}, Medium ${byDifficulty('Medium')}, Hard ${byDifficulty('Hard')})`,
+    `Still unsolved: ${problems.length - solved.length}`,
+    `Current streak: ${streak} days`,
+    `Topics solved/attempted: ${topics || 'none recorded'}`,
+    'Recent submissions:',
+    ...subs.slice(-10).map(s => `- ${s.problemTitle} (${s.difficulty}): ${s.result}${s.language ? `, ${s.language}` : ''}`),
   ].join('\n')
 }
 
-function buildInsightPrompt(submissions: Submission[], problems: Record<string, ProblemRecord>): string {
-  const totalSubmissions = submissions.length
-  const uniqueProblems = Object.keys(problems).length
-  const solved = Object.values(problems).filter(p => p.status === 'Solved').length
-  const diffs = { Easy: 0, Medium: 0, Hard: 0 }
-  const langs = new Map<string, number>()
+async function ask(apiKey: string, prompt: string): Promise<string> {
+  if (!apiKey) throw new ClaudeError('Add your Anthropic API key in Settings to use AI insights.')
 
-  for (const p of Object.values(problems)) {
-    diffs[p.difficulty]++
-  }
-  for (const s of submissions) {
-    langs.set(s.language, (langs.get(s.language) || 0) + 1)
-  }
+  // The key belongs to the user and is only ever sent to api.anthropic.com.
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
 
-  const topLang = [...langs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([l]) => l).join(', ')
-
-  return `You are a LeetCode coach. Analyze this data and give a brief, actionable insight (2-3 sentences).
-
-Stats:
-- Total submissions: ${totalSubmissions}
-- Unique problems: ${uniqueProblems}
-- Solved: ${solved}
-- Easy: ${diffs.Easy} | Medium: ${diffs.Medium} | Hard: ${diffs.Hard}
-- Top languages: ${topLang || 'N/A'}
-
-Focus on patterns, areas to improve, and encouragement.`
-}
-
-export async function generateInsight(
-  ...args:
-    | [InsightRequest, string]
-    | [Submission[], Record<string, ProblemRecord>, string]
-): Promise<InsightResult> {
-  let apiKey: string
-  let text: string
-
-  if (args.length === 2) {
-    const [data, key] = args
-    apiKey = key
-    if (!apiKey) {
-      return { text: 'Claude API key not configured.', generatedAt: Date.now() }
-    }
-    const response = await fetch(ANTHROPIC_API, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 256,
-        system: SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: buildPrompt(data) }],
-      }),
-    })
-
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}))
-      throw new Error(`Claude API error ${response.status}: ${JSON.stringify(err)}`)
-    }
-
-    const body = await response.json()
-    text = body.content?.[0]?.text ?? ''
-
-    return { text, generatedAt: Date.now() }
-  } else {
-    const [submissions, problems, key] = args
-    apiKey = key
-    if (!apiKey) {
-      return { text: 'Claude API key not configured.', generatedAt: Date.now() }
-    }
-
-    const response = await fetch(ANTHROPIC_API, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 256,
-        messages: [
-          { role: 'user', content: buildInsightPrompt(submissions, problems) },
-        ],
-      }),
-    })
-
-    if (!response.ok) {
-      throw new Error(`Claude API error: ${response.status} ${response.statusText}`)
-    }
-
-    const data = await response.json()
-    text = data.content?.[0]?.text ?? 'No insight generated.'
-
-    return { text, generatedAt: Date.now() }
-  }
-}
-
-export async function generateWeeklyReport(
-  submissions: Submission[],
-  problems: Record<string, ProblemRecord>,
-  apiKey: string
-): Promise<string> {
-  if (!apiKey) return 'Claude API key not configured.'
-
-  const solved = Object.values(problems).filter(p => p.status === 'Solved').length
-  const now = Date.now()
-  const weekAgo = now - 7 * 86400000
-  const weekSubmissions = submissions.filter(s => s.timestamp >= weekAgo)
-  const weekProblems = new Set(weekSubmissions.map(s => s.problemSlug))
-
-  const prompt = `Summarize this week's LeetCode activity (2-3 sentences):
-
-Week stats:
-- Submissions this week: ${weekSubmissions.length}
-- Problems attempted: ${weekProblems.size}
-- Total solved overall: ${solved}
-
-Give a brief weekly summary with encouragement.`
-
-  const response = await fetch(ANTHROPIC_API, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 256,
+  let response: Anthropic.Beta.BetaMessage
+  try {
+    response = await client.beta.messages.create({
+      model: CLAUDE_MODEL,
+      max_tokens: 4000,
+      output_config: { effort: 'low' },
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: prompt }],
-    }),
-  })
-
-  if (!response.ok) {
-    throw new Error(`Claude API error: ${response.status}`)
+    })
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) throw new ClaudeError('Anthropic rejected this API key. Check it in Settings.')
+    if (err instanceof Anthropic.PermissionDeniedError) throw new ClaudeError('This API key cannot use the model. Check your Anthropic Console plan.')
+    if (err instanceof Anthropic.RateLimitError) throw new ClaudeError('Rate limited by Anthropic. Try again in a minute.')
+    if (err instanceof Anthropic.APIConnectionError) throw new ClaudeError('Could not reach Anthropic. Check your connection.')
+    if (err instanceof Anthropic.APIError) throw new ClaudeError(`Anthropic API error (${err.status}). Try again later.`)
+    throw err
   }
 
-  const data = await response.json()
-  return data.content?.[0]?.text ?? 'No summary generated.'
+  if (response.stop_reason === 'refusal') {
+    throw new ClaudeError('Claude declined to answer this request.')
+  }
+
+  const text = response.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+    .map(b => b.text)
+    .join('')
+    .trim()
+  if (!text) throw new ClaudeError('Claude returned an empty answer. Try again.')
+  return text
 }
+
+export async function generateInsight(input: CoachInput, apiKey: string): Promise<InsightResult> {
+  const text = await ask(apiKey, `Here is my LeetCode progress:\n${summarize(input)}\n\nWhat should I focus on?`)
+  return { text, generatedAt: Date.now() }
+}
+
+export async function generateWeeklyReport(input: CoachInput, apiKey: string, now = Date.now()): Promise<InsightResult> {
+  const text = await ask(
+    apiKey,
+    `Here is my LeetCode activity for the last 7 days:\n${summarize(input, now - 7 * 86_400_000)}\n\nGive me a short weekly review.`
+  )
+  return { text, generatedAt: now }
+}
+
+export { summarize as summarizeForCoach }
