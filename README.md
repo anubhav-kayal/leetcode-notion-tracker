@@ -61,3 +61,7 @@ See [docs/RELEASING.md](docs/RELEASING.md). In short: `npm run release -- patch`
 ## Contributing
 
 Issues and pull requests are welcome. Please run `npm run lint && npm run typecheck && npm test` before opening a PR.
+
+## License
+
+[MIT](LICENSE)
