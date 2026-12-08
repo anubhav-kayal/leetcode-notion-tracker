@@ -1,163 +1,113 @@
-import type { Submission, ProblemRecord } from '../lib/types'
-import { syncSubmission } from '../lib/notion'
-import { NotionAuthError } from '../lib/types'
-import { updateStreak } from '../lib/streak'
-import { calculateSM2 } from '../lib/spaced-repetition'
-
-import { readData, readSettings, writeData } from '../lib/storage'
+import type { Settings, StorageData, Submission, SyncError } from '../lib/types'
+import { NotionAuthError, NotionNotFoundError } from '../lib/types'
+import { findProblemBySlug, syncSubmission, updateCompanies, updateNote } from '../lib/notion'
+import { mutateData, readData, readSettings } from '../lib/storage'
+import { markSynced, recordSubmission } from '../lib/tracker'
 
 const RETRY_ALARM = 'retry-pending'
 const RETRY_INTERVAL_MINUTES = 3
 
-const getStorage = readData
-const setStorage = writeData
-const getSettings = readSettings
+type IncomingMessage =
+  | { type: 'SUBMISSION'; data: Submission }
+  | { type: 'TAG_PROBLEM'; data: { slug: string; companies: string[]; notes: string } }
 
+function notionEnabled(settings: Settings): boolean {
+  return Boolean(settings.notionApiKey && settings.notionDatabaseId)
+}
+
+function toSyncError(err: unknown): SyncError {
+  if (err instanceof NotionAuthError) {
+    return { kind: 'auth', message: 'Notion rejected the integration token. Reconnect Notion in Settings.', at: Date.now() }
+  }
+  if (err instanceof NotionNotFoundError) {
+    return { kind: 'not_found', message: 'Notion database not found. Make sure it is shared with your integration.', at: Date.now() }
+  }
+  const message = err instanceof Error ? err.message : String(err)
+  return { kind: 'other', message, at: Date.now() }
+}
+
+function scheduleRetry(): void {
+  chrome.alarms.create(RETRY_ALARM, { delayInMinutes: RETRY_INTERVAL_MINUTES })
+}
+
+/** Saves locally first; Notion sync is a best-effort follow-up. */
 async function processSubmission(submission: Submission): Promise<void> {
-  const settings = await getSettings()
-  if (!settings.notionApiKey || !settings.notionDatabaseId) {
-    console.warn('LeetTrack: Notion API key or database ID not configured')
-    return
+  const settings = await readSettings()
+  const added = await mutateData(data =>
+    recordSubmission(data, submission, { queueForSync: notionEnabled(settings) })
+  )
+  if (added && notionEnabled(settings)) await syncPending()
+}
+
+let syncInFlight: Promise<void> | null = null
+
+/** Drains the pending queue. Only one drain runs at a time. */
+function syncPending(): Promise<void> {
+  syncInFlight ??= drainQueue().finally(() => {
+    syncInFlight = null
+  })
+  return syncInFlight
+}
+
+async function drainQueue(): Promise<void> {
+  const settings = await readSettings()
+  if (!notionEnabled(settings)) return
+
+  let data: StorageData = await readData()
+  for (const pending of [...data.pendingQueue]) {
+    const problem = data.problems[pending.problemSlug]
+    if (!problem) {
+      await mutateData(d => { d.pendingQueue = d.pendingQueue.filter(s => s.id !== pending.id) })
+      continue
+    }
+    try {
+      // Network call stays outside mutateData so writes are never blocked on Notion.
+      const page = await syncSubmission(settings.notionApiKey, settings.notionDatabaseId, pending, problem)
+      data = await mutateData(d => { markSynced(d, pending.id, page); return d })
+    } catch (err) {
+      const syncError = toSyncError(err)
+      await mutateData(d => { d.syncError = syncError })
+      console.error('LeetTrack: Notion sync failed', err)
+      // Auth/not-found won't fix themselves on retry; wait for the user to reconnect.
+      if (syncError.kind !== 'other') return
+      break
+    }
   }
 
-  const data = await getStorage()
+  const remaining = (await readData()).pendingQueue.length
+  if (remaining > 0) scheduleRetry()
+}
 
-  if (data.submissions.some(s => s.id === submission.id)) {
-    return
-  }
+async function handleTagProblem({ slug, companies, notes }: { slug: string; companies: string[]; notes: string }) {
+  const found = await mutateData(data => {
+    const problem = data.problems[slug]
+    if (!problem) return false
+    problem.companies = companies
+    problem.notes = notes
+    problem.notesUpdatedAt = Date.now()
+    for (const c of companies) {
+      if (!data.companyList.includes(c)) data.companyList.push(c)
+    }
+    return true
+  })
+  if (!found) return
 
-  data.submissions.push(submission)
-
-  const existingProblem = data.problems[submission.problemSlug]
-  const submissionDate = new Date(submission.timestamp).toISOString().split('T')[0]
-
-  data.pendingQueue.push(submission)
+  const settings = await readSettings()
+  if (!notionEnabled(settings)) return
 
   try {
-    const { pageId, pageUrl } = await syncSubmission(
-      settings.notionApiKey,
-      settings.notionDatabaseId,
-      submission,
-      existingProblem
-    )
-
-    submission.synced = true
-    submission.notionPageId = pageId
-    submission.notionPageUrl = pageUrl
-
-    const record: ProblemRecord = existingProblem ?? {
-      slug: submission.problemSlug,
-      title: submission.problemTitle,
-      difficulty: submission.difficulty,
-      leetcodeUrl: submission.leetcodeUrl,
-      notionPageId: pageId,
-      notionPageUrl: pageUrl,
-      status: 'Attempted',
-      attemptCount: 0,
-      lastAttempted: submission.timestamp,
-      topics: submission.topics,
-    }
-
-    record.attemptCount += 1
-    record.lastAttempted = submission.timestamp
-
-    if (submission.result === 'Accepted') {
-      record.status = 'Solved'
-      if (!record.firstSolved) {
-        record.firstSolved = submission.timestamp
-        record.sm2 = calculateSM2(4) // 4 = Good (initial solve)
-      }
-    }
-
-    if (!existingProblem) {
-      data.totalSolved += 1
-    }
-
-    data.problems[submission.problemSlug] = record
-    data.pendingQueue = data.pendingQueue.filter(s => s.id !== submission.id)
-    updateStreak(data, submissionDate)
+    const page = await findProblemBySlug(settings.notionApiKey, settings.notionDatabaseId, slug)
+    if (!page) return
+    if (notes) await updateNote(settings.notionApiKey, page.pageId, notes)
+    await updateCompanies(settings.notionApiKey, page.pageId, companies)
   } catch (err) {
-    if (err instanceof NotionAuthError) {
-      console.error('LeetTrack: Notion API key is invalid')
-      return
-    }
-    console.error('LeetTrack: Failed to sync submission', err)
-  }
-
-  await setStorage(data)
-}
-
-async function retryPending(): Promise<void> {
-  const settings = await getSettings()
-  if (!settings.notionApiKey || !settings.notionDatabaseId) return
-
-  const data = await getStorage()
-  if (data.pendingQueue.length === 0) return
-
-  const remaining: Submission[] = []
-
-  for (const submission of data.pendingQueue) {
-    const existingProblem = data.problems[submission.problemSlug]
-
-    try {
-      const { pageId, pageUrl } = await syncSubmission(
-        settings.notionApiKey,
-        settings.notionDatabaseId,
-        submission,
-        existingProblem
-      )
-
-      submission.synced = true
-      submission.notionPageId = pageId
-      submission.notionPageUrl = pageUrl
-
-      const record: ProblemRecord = existingProblem ?? {
-        slug: submission.problemSlug,
-        title: submission.problemTitle,
-        difficulty: submission.difficulty,
-        leetcodeUrl: submission.leetcodeUrl,
-        notionPageId: pageId,
-        notionPageUrl: pageUrl,
-        status: 'Attempted',
-        attemptCount: 0,
-        lastAttempted: submission.timestamp,
-        topics: submission.topics,
-      }
-
-      record.attemptCount += 1
-      record.lastAttempted = submission.timestamp
-
-      if (submission.result === 'Accepted') {
-        record.status = 'Solved'
-        if (!record.firstSolved) {
-          record.firstSolved = submission.timestamp
-        }
-      }
-
-      if (!existingProblem) {
-        data.totalSolved += 1
-      }
-
-      data.problems[submission.problemSlug] = record
-      updateStreak(data, new Date(submission.timestamp).toISOString().split('T')[0])
-    } catch {
-      remaining.push(submission)
-    }
-  }
-
-  data.pendingQueue = remaining
-  await setStorage(data)
-
-  if (remaining.length > 0) {
-    chrome.alarms.create(RETRY_ALARM, { delayInMinutes: RETRY_INTERVAL_MINUTES })
+    const syncError = toSyncError(err)
+    await mutateData(d => { d.syncError = syncError })
+    console.error('LeetTrack: Failed to update Notion with tags/notes', err)
   }
 }
 
-chrome.runtime.onMessage.addListener((
-  message: { type: string; data: any },
-  _sender: chrome.runtime.MessageSender,
-  sendResponse: (response?: unknown) => void
-) => {
+chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendResponse) => {
   if (message.type === 'SUBMISSION') {
     processSubmission(message.data).catch(console.error)
   } else if (message.type === 'TAG_PROBLEM') {
@@ -166,72 +116,22 @@ chrome.runtime.onMessage.addListener((
   sendResponse({ received: true })
 })
 
-import { updateNote } from '../lib/notion'
-import { findProblemBySlug } from '../lib/notion'
-
-async function handleTagProblem({ slug, companies, notes }: { slug: string, companies: string[], notes: string }) {
-  const data = await getStorage()
-  const settings = await getSettings()
-  
-  if (!data.problems[slug]) return
-  
-  const problem = data.problems[slug]
-  problem.companies = companies
-  problem.notes = notes
-  problem.notesUpdatedAt = Date.now()
-  
-  // Add new companies to companyList
-  for (const c of companies) {
-    if (!data.companyList.includes(c)) {
-      data.companyList.push(c)
-    }
-  }
-  
-  await setStorage(data)
-
-  if (!settings.notionApiKey || !settings.notionDatabaseId) return
-
-  try {
-    const found = await findProblemBySlug(settings.notionApiKey, settings.notionDatabaseId, slug)
-    if (found) {
-      // We need to update the Companies property. 
-      // `updateProblemPage` requires a submission. But we only want to update companies.
-      // Let's call Notion API directly here or add a function to `notion.ts`.
-      // Actually, since we added `updateNote` to `notion.ts`, we can update the note block.
-      if (notes) {
-        await updateNote(settings.notionApiKey, found.pageId, notes)
-      }
-      
-      // Update companies property
-      const res = await fetch(`https://api.notion.com/v1/pages/${found.pageId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${settings.notionApiKey}`,
-          'Notion-Version': '2022-06-28',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          properties: {
-            Companies: { multi_select: companies.map(c => ({ name: c })) }
-          }
-        })
-      })
-      if (!res.ok) console.error('Failed to update companies', await res.text())
-    }
-  } catch (err) {
-    console.error('Failed to update Notion with tags/notes', err)
-  }
-}
-
-chrome.runtime.onInstalled.addListener((details) => {
-  chrome.alarms.create(RETRY_ALARM, { delayInMinutes: RETRY_INTERVAL_MINUTES })
+chrome.runtime.onInstalled.addListener(details => {
+  syncPending().catch(console.error)
   if (details.reason === 'install') {
     chrome.runtime.openOptionsPage()
   }
 })
 
-chrome.alarms.onAlarm.addListener((alarm: chrome.alarms.Alarm) => {
-  if (alarm.name === RETRY_ALARM) {
-    retryPending().catch(console.error)
-  }
+chrome.runtime.onStartup.addListener(() => {
+  syncPending().catch(console.error)
+})
+
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === RETRY_ALARM) syncPending().catch(console.error)
+})
+
+// Settings saved in the dashboard (e.g. Notion just connected) → try syncing now.
+chrome.storage.sync.onChanged.addListener(changes => {
+  if (changes.leetrackSettings) syncPending().catch(console.error)
 })

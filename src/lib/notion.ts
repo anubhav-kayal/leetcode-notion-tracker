@@ -162,9 +162,9 @@ export async function createProblemPage(
   const notionLanguage = toNotionLanguage(submission.language)
 
   const properties = buildProperties(
-    submission, 
-    1, 
-    existingProblem?.companies, 
+    submission,
+    existingProblem?.attemptCount ?? 1,
+    existingProblem?.companies,
     submission.topics ?? existingProblem?.topics,
     submission.timeSeconds
   )
@@ -255,23 +255,22 @@ export async function updateProblemPage(
   await childrenRes.json()
 }
 
+/**
+ * Pushes one submission to Notion. `problem` is the local record that already
+ * includes this attempt, so its attemptCount is the source of truth.
+ */
 export async function syncSubmission(
   apiKey: string,
   databaseId: string,
   submission: Submission,
-  existingProblem?: ProblemRecord
+  problem: ProblemRecord
 ): Promise<{ pageId: string; pageUrl: string }> {
-  if (existingProblem) {
-    const found = await findProblemBySlug(apiKey, databaseId, submission.problemSlug)
-    if (found) {
-      const attemptCount = existingProblem.attemptCount + 1
-      await updateProblemPage(apiKey, found.pageId, submission, found.properties, attemptCount)
-      return { pageId: found.pageId, pageUrl: found.pageUrl }
-    }
+  const found = await findProblemBySlug(apiKey, databaseId, submission.problemSlug)
+  if (found) {
+    await updateProblemPage(apiKey, found.pageId, submission, found.properties, problem.attemptCount)
+    return { pageId: found.pageId, pageUrl: found.pageUrl }
   }
-
-  const result = await createProblemPage(apiKey, databaseId, submission, existingProblem)
-  return result
+  return createProblemPage(apiKey, databaseId, submission, problem)
 }
 
 export async function updateNote(
@@ -338,4 +337,13 @@ export async function updateNote(
       'PATCH'
     )
   }
+}
+
+export async function updateCompanies(apiKey: string, pageId: string, companies: string[]): Promise<void> {
+  await notionFetch(
+    `https://api.notion.com/v1/pages/${pageId}`,
+    apiKey,
+    { properties: { Companies: { multi_select: companies.map(name => ({ name })) } } },
+    'PATCH'
+  )
 }
