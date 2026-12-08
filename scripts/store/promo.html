@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Promo tile</title>
+<!-- 440×280 small promo tile for the Chrome Web Store. -->
+<style>
+  @font-face { font-family: 'IBM Plex Sans'; src: url('plex.woff2') format('woff2'); font-weight: 100 700; }
+  html, body { margin: 0; width: 440px; height: 280px; overflow: hidden; }
+  body {
+    box-sizing: border-box; padding: 36px 36px 32px; display: flex; flex-direction: column;
+    font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #ffffff; background: #14213d;
+    background-image: linear-gradient(rgb(255 255 255 / 0.06) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand img { border-radius: 9px; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.15); }
+  h1 { margin: auto 0 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; }
+  p { margin: 10px 0 0; font-size: 15px; color: #b9c2d3; }
+</style>
+</head>
+<body>
+  <div class="brand"><img src="/icons/icon.svg" width="44" height="44" alt=""> LeetTrack</div>
+  <h1>Log every LeetCode submission. Remember every solution.</h1>
+  <p>Streaks, daily goals and spaced-repetition review</p>
+</body>
+</html>

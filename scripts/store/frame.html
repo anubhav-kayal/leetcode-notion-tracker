@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Store screenshot frame</title>
+<!-- 1280×800 frame for store screenshots: a caption beside a live page.
+     /store/frame.html?src=<url>&w=<px>&h=<px>&title=<text>&body=<text> -->
+<style>
+  @font-face { font-family: 'IBM Plex Sans'; src: url('plex.woff2') format('woff2'); font-weight: 100 700; }
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+  body {
+    display: grid; grid-template-columns: 440px 1fr; align-items: center;
+    font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #14213d;
+    background-color: #f6f7f9;
+    background-image: linear-gradient(#e9edf3 1px, transparent 1px), linear-gradient(90deg, #e9edf3 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .caption { padding: 0 40px 0 72px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; margin-bottom: 40px; }
+  h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.025em; margin: 0 0 16px; }
+  p { font-size: 19px; line-height: 1.55; color: #5b6474; margin: 0; }
+  .stage { display: flex; justify-content: center; }
+  iframe { border: 1px solid #c8cfdb; border-radius: 14px; background: #fff; box-shadow: 0 24px 60px rgb(20 33 61 / 0.18); }
+</style>
+</head>
+<body>
+  <div class="caption">
+    <div class="brand"><img src="/icons/icon.svg" width="30" height="30" alt=""> LeetTrack</div>
+    <h1 id="title"></h1>
+    <p id="body"></p>
+  </div>
+  <div class="stage"><iframe id="page" title="LeetTrack"></iframe></div>
+<script>
+  const q = new URLSearchParams(location.search)
+  document.getElementById('title').textContent = q.get('title')
+  document.getElementById('body').textContent = q.get('body')
+  const f = document.getElementById('page')
+  f.width = q.get('w'); f.height = q.get('h'); f.src = q.get('src')
+</script>
+</body>
+</html>

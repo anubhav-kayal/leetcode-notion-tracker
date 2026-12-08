@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Two Sum</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; gap: 8px; padding: 8px; box-sizing: border-box; background: #1a1a1a; color: #e5e5e5; font: 14px/1.6 system-ui, sans-serif; }
+  section { background: #262626; border-radius: 8px; padding: 20px 24px; overflow: hidden; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  .tag { display: inline-block; font-size: 12px; padding: 2px 10px; border-radius: 999px; background: #333; color: #2dd4bf; margin-bottom: 16px; }
+  pre { margin: 0; font: 13px/1.7 ui-monospace, Menlo, monospace; color: #d4d4d4; }
+  .k { color: #c586c0 } .t { color: #4ec9b0 } .f { color: #dcdcaa } .c { color: #6a9955 }
+</style>
+<!-- Stand-in problem page for the preview harness: runs the real isolated
+     content script and posts a submission result to it after load. -->
+<script src="{{CONTENT_SCRIPT}}"></script>
+</head>
+<body class="dark">
+  <section>
+    <h1 data-cy="question-title">1. Two Sum</h1>
+    <span class="tag" diff="Easy">Easy</span>
+    <p>Given an array of integers <code>nums</code> and an integer <code>target</code>, return indices of the two numbers such that they add up to <code>target</code>.</p>
+    <p>You may assume that each input would have exactly one solution, and you may not use the same element twice.</p>
+  </section>
+  <section>
+<pre><span class="k">class</span> <span class="t">Solution</span> {
+<span class="k">public</span>:
+    <span class="t">vector</span>&lt;<span class="k">int</span>&gt; <span class="f">twoSum</span>(<span class="t">vector</span>&lt;<span class="k">int</span>&gt;&amp; nums, <span class="k">int</span> target) {
+        <span class="t">unordered_map</span>&lt;<span class="k">int</span>, <span class="k">int</span>&gt; seen;  <span class="c">// value -> index</span>
+        <span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; nums.size(); i++) {
+            <span class="k">auto</span> it = seen.find(target - nums[i]);
+            <span class="k">if</span> (it != seen.end()) <span class="k">return</span> {it-&gt;second, i};
+            seen[nums[i]] = i;
+        }
+        <span class="k">return</span> {};
+    }
+};</pre>
+  </section>
+<script>
+  document.documentElement.classList.add('dark')
+  const verdict = new URLSearchParams(location.search).get('verdict') || 'Accepted'
+  setTimeout(() => window.postMessage({ source: 'leettrack', type: 'LEETTRACK_FETCH_SUBMISSION',
+    data: { submissionId: String(Date.now()), result: verdict, language: 'cpp', runtime: '3 ms', memory: '14.2 MB', code: '' } }, location.origin), 600)
+</script>
+</body>
+</html>
