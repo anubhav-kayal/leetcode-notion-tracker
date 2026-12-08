@@ -1,78 +1,63 @@
-# LeetTrack — Auto-log LeetCode to Notion
+# LeetTrack: LeetCode Progress Tracker & Spaced Repetition
 
-A Chrome Extension that automatically detects LeetCode submissions, logs them to your Notion database, tracks streaks, and provides AI-powered insights.
+A free Chrome extension that logs every LeetCode submission, keeps your daily streak, and brings solved problems back for review before you forget them. Built for students and anyone preparing for coding interviews.
+
+**[User guide](https://anubhav-kayal.github.io/leetcode-notion-tracker/guide.html)** · **[Privacy policy](https://anubhav-kayal.github.io/leetcode-notion-tracker/privacy.html)** · **[Latest release](https://github.com/anubhav-kayal/leetcode-notion-tracker/releases/latest)**
 
 ## Features
 
-- **Auto-detection** — Intercepts submissions in real-time via fetch interception + MutationObserver fallback
-- **Notion Integration** — Creates/updates Notion pages with submission details, code blocks, and results
-- **Deduplication** — Groups all attempts under a single problem entry; tracks attempt count
-- **Streaks** — GitHub-style streak tracking with visual badges
-- **Dashboard** — Full React dashboard with heatmap, history table, trend charts, and spaced repetition queue
-- **AI Insights** — Optional Claude-powered analysis of your submission patterns
-- **Privacy-first** — No telemetry; data goes only to your Notion and optionally Claude (opt-in)
+- **Automatic logging.** Verdict, language, runtime, memory and code for every **Submit**, grouped by problem with an attempt count.
+- **Daily goal and streak.** Local-time streaks, a year-long activity heatmap, and today's progress in the popup.
+- **Spaced-repetition review.** One problem at a time, rated Forgot / Hard / Good / Easy (keys 1–4), scheduled with SM-2.
+- **Problems table.** Filter by difficulty, status, topic and company; every attempt and your notes in one place.
+- **Weak-topic hints, company coverage and interview countdowns.**
+- **Share card.** A 1200×630 progress image for LinkedIn or WhatsApp.
+- **Optional Notion sync.** Creates the database for you and copies each problem with code and notes.
+- **Optional AI coach.** Weekly review and practice suggestions with your own Anthropic key.
+- **Private by default.** Everything is stored in the browser. No account, no server, no analytics.
 
-## Tech Stack
+## Install
 
-- **Extension**: Manifest V3
-- **Frontend**: React 18 + TypeScript
-- **Build**: Vite + @crxjs/vite-plugin
-- **Styling**: Tailwind CSS v3
-- **Charts**: Recharts + custom SVG heatmap
-- **Icons**: Lucide React
-- **Storage**: chrome.storage.sync (settings), chrome.storage.local (data)
+- **Chrome Web Store:** coming soon.
+- **Release zip:** download from [Releases](https://github.com/anubhav-kayal/leetcode-notion-tracker/releases/latest), unzip, open `chrome://extensions`, enable Developer mode, and **Load unpacked**.
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+
-- Chrome browser
-- A Notion account with API integration access
-
-### Installation
-
-```bash
-git clone https://github.com/your-username/leetcode-notion-tracker.git
-cd leetcode-notion-tracker
-npm install
-npm run build
-```
-
-Then load the `dist/` folder in Chrome at `chrome://extensions` with Developer mode enabled.
-
-### Required Notion Setup
-
-1. Go to https://www.notion.so/my-integrations → New integration → copy token
-2. Create a database with these properties:
-   - Name (Title), Slug (Text), Difficulty (Select: Easy/Medium/Hard)
-   - Status (Select: Attempted/Solved), URL (URL)
-   - Last Attempted (Date), Attempt Count (Number)
-3. Share the database with your integration
-4. Copy the Database ID from the URL
-
-## Project Structure
-
-```
-src/
-├── background/       # Service worker — Notion API, streak, AI
-├── content/          # LeetCode page — submission detection
-├── popup/            # Extension popup — glance stats
-├── dashboard/        # Full dashboard tab — heatmap, history, review
-├── onboarding/       # First-run setup flow
-├── components/       # Reusable UI components
-├── hooks/            # Custom React hooks (storage, settings)
-├── lib/              # Core logic (notion, claude, streak, types)
-└── styles/           # Tailwind configuration
-```
+See the [user guide](https://anubhav-kayal.github.io/leetcode-notion-tracker/guide.html) for setup, Notion sync and troubleshooting.
 
 ## Development
 
+Requires Node 20+ and Chrome.
+
 ```bash
-npm run dev     # HMR for popup/dashboard (requires manual reload for bg/content)
-npm run build   # Production build into dist/
+npm ci
+npm run dev        # Vite dev server with extension hot reload; load dist/ unpacked
+npm run build      # Type-check and build to dist/
+npm run lint
+npm run typecheck
+npm test           # Vitest unit tests (src/**/__tests__)
+npm run preview:ui # Serve dist/ with a chrome.* shim and demo data at :4321 (add ?empty for first run)
+npm run zip        # Build and package release/leettrack-vX.Y.Z.zip
 ```
 
-## License
+### How it fits together
 
-MIT
+```
+src/
+  content/      main-world.ts reads LeetCode's submit/check responses (page context);
+                isolated.tsx scrapes problem info, sends SUBMISSION, renders the notes box
+  background/   service worker: records locally, syncs to Notion with retry, review badge
+  lib/          storage (schema + migration), tracker, streak, SM-2, stats, Notion, Claude, backup
+  dashboard/    options page: Overview, Review, Problems, Companies, Interviews, Settings, Welcome
+  popup/        toolbar popup
+  components/   shared UI primitives (ui.tsx) and feature panels
+docs/           GitHub Pages site: landing, user guide, privacy policy
+```
+
+Data lives in `chrome.storage.local` (`leetrackData`, plus API keys under `leetrackSecrets`); preferences in `chrome.storage.sync`. Schema changes go through `migrateData` in `src/lib/storage.ts`.
+
+## Releasing
+
+See [docs/RELEASING.md](docs/RELEASING.md). In short: `npm run release -- patch` bumps the version, updates the changelog and tags; pushing the tag builds the zip, attaches it to a GitHub Release and uploads it to the Chrome Web Store.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `npm run lint && npm run typecheck && npm test` before opening a PR.
