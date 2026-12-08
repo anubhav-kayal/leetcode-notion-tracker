@@ -1,106 +1,91 @@
+import { useMemo } from 'react'
 import type { Submission } from '../lib/types'
-import { localDateKey } from '../lib/streak'
+import { getDailyCounts, localDateKey } from '../lib/streak'
+import { cx } from './cx'
 
-interface HeatmapProps {
-  submissions: Submission[]
+const CELL = 12
+const GAP = 3
+const WEEKS = 53
+
+/** Intensity classes by submissions per day: 0, 1, 2–3, 4–5, 6+. */
+const LEVELS = ['bg-well', 'bg-pen/25', 'bg-pen/50', 'bg-pen/75', 'bg-pen']
+
+function level(count: number): number {
+  if (count === 0) return 0
+  if (count === 1) return 1
+  if (count <= 3) return 2
+  if (count <= 5) return 3
+  return 4
 }
 
-const CELL_SIZE = 13
-const WEEKS_TO_SHOW = 52
-
-function getDateString(d: Date): string {
-  return localDateKey(d)
+interface Cell {
+  key: string
+  date: Date
+  count: number
+  future: boolean
 }
 
-export function Heatmap({ submissions }: HeatmapProps) {
-  const submissionCounts: Record<string, number> = {}
-  for (const s of submissions) {
-    const date = getDateString(new Date(s.timestamp))
-    submissionCounts[date] = (submissionCounts[date] ?? 0) + 1
-  }
+export function Heatmap({ submissions, now }: { submissions: Submission[]; now: number }) {
+  const { weeks, months, total, activeDays } = useMemo(() => {
+    const counts = getDailyCounts(submissions)
+    const today = new Date(now)
+    today.setHours(0, 0, 0, 0)
+    const start = new Date(today)
+    start.setDate(start.getDate() - (WEEKS - 1) * 7 - start.getDay())
 
-  const today = new Date()
-  
-  // Align start date to Sunday of the target week
-  const startDate = new Date(today)
-  startDate.setDate(today.getDate() - WEEKS_TO_SHOW * 7)
-  startDate.setDate(startDate.getDate() - startDate.getDay())
-
-  const cells: { date: string; count: number; isFuture: boolean }[] = []
-  const cursor = new Date(startDate)
-  
-  // Fill cells up to Saturday of the current week to keep columns full length
-  const endDate = new Date(today)
-  endDate.setDate(today.getDate() + (6 - today.getDay()))
-
-  while (cursor <= endDate) {
-    const ds = getDateString(cursor)
-    cells.push({ 
-      date: ds, 
-      count: submissionCounts[ds] ?? 0,
-      isFuture: cursor > today 
-    })
-    cursor.setDate(cursor.getDate() + 1)
-  }
-
-  const maxCount = Math.max(...cells.map(c => c.count), 1)
-
-  function getColor(count: number): string {
-    if (count === 0) return 'bg-gray-100 dark:bg-[var(--surface-input)]'
-    const intensity = Math.min(count / maxCount, 1)
-    if (intensity <= 0.25) return 'bg-indigo-100 dark:bg-indigo-900'
-    if (intensity <= 0.5) return 'bg-indigo-300 dark:bg-indigo-700'
-    if (intensity <= 0.75) return 'bg-indigo-500 dark:bg-indigo-500'
-    return 'bg-indigo-700 dark:bg-indigo-400'
-  }
-
-  const weeks: typeof cells[] = []
-  for (let i = 0; i < cells.length; i += 7) {
-    weeks.push(cells.slice(i, i + 7))
-  }
-
-  // Generate month labels
-  const months = []
-  let currentMonth = -1
-  for (let i = 0; i < weeks.length; i++) {
-    const week = weeks[i]
-    if (week.length > 0) {
-      const date = new Date(week[0].date)
-      if (date.getMonth() !== currentMonth) {
-        months.push({ label: date.toLocaleString('default', { month: 'short' }), index: i })
-        currentMonth = date.getMonth()
+    const weeks: Cell[][] = []
+    const months: Array<{ label: string; week: number }> = []
+    let total = 0
+    let activeDays = 0
+    const cursor = new Date(start)
+    for (let w = 0; w < WEEKS; w++) {
+      const week: Cell[] = []
+      for (let d = 0; d < 7; d++) {
+        const key = localDateKey(cursor)
+        const future = cursor > today
+        const count = future ? 0 : counts[key] ?? 0
+        total += count
+        if (count) activeDays++
+        if (cursor.getDate() === 1 || (w === 0 && d === 0)) {
+          months.push({ label: cursor.toLocaleString(undefined, { month: 'short' }), week: w })
+        }
+        week.push({ key, date: new Date(cursor), count, future })
+        cursor.setDate(cursor.getDate() + 1)
       }
+      weeks.push(week)
     }
-  }
+    return { weeks, months: months.filter((m, i) => i === 0 || m.week - months[i - 1].week > 2), total, activeDays }
+  }, [submissions, now])
 
-  const totalYearly = cells.reduce((sum, cell) => sum + (cell.isFuture ? 0 : cell.count), 0)
+  const todayKey = localDateKey(now)
 
   return (
-    <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5 mb-6 overflow-hidden">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-[11px] font-medium text-[var(--text-secondary)] tracking-wide uppercase">Submission Activity</h2>
-        <span className="text-xs text-[var(--accent)] cursor-pointer">2026</span>
-      </div>
-      
-      <div className="overflow-x-auto pb-2 custom-scrollbar">
-        <div className="min-w-max relative pt-4">
-          <div className="absolute top-0 left-0 flex w-full text-[10px] text-[var(--text-tertiary)]">
-            {months.map(m => (
-              <div key={m.index} className="absolute" style={{ left: m.index * (CELL_SIZE + 3) }}>
-                {m.label}
-              </div>
-            ))}
-          </div>
-          
-          <div className="flex gap-[3px] justify-end">
+    <div>
+      <div className="overflow-x-auto">
+        <div className="relative pt-5" style={{ minWidth: WEEKS * (CELL + GAP) }}>
+          {months.map(m => (
+            <span key={`${m.label}-${m.week}`} className="absolute top-0 text-caption text-pencil" style={{ left: `${(m.week / WEEKS) * 100}%` }}>
+              {m.label}
+            </span>
+          ))}
+          <div
+            className="grid"
+            style={{ gap: GAP, gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))` }}
+            role="img"
+            aria-label={`${total} submissions on ${activeDays} days in the last year`}
+          >
             {weeks.map((week, wi) => (
-              <div key={wi} className="flex flex-col gap-[3px]">
+              <div key={wi} className="grid" style={{ gap: GAP }}>
                 {week.map(cell => (
                   <div
-                    key={cell.date}
-                    className={`${cell.isFuture ? 'bg-transparent' : getColor(cell.count)} rounded-[3px] transition-colors`}
-                    style={{ width: CELL_SIZE, height: CELL_SIZE }}
-                    title={cell.isFuture ? '' : `${cell.count} submissions · ${new Date(cell.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
+                    key={cell.key}
+                    title={cell.future ? undefined : `${cell.count} submission${cell.count === 1 ? '' : 's'} on ${cell.date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`}
+                    className={cx(
+                      'rounded-[2px]',
+                      cell.future ? 'bg-transparent' : LEVELS[level(cell.count)],
+                      'aspect-square',
+                      cell.key === todayKey && 'ring-2 ring-highlight ring-offset-1 ring-offset-card'
+                    )}
                   />
                 ))}
               </div>
@@ -108,20 +93,17 @@ export function Heatmap({ submissions }: HeatmapProps) {
           </div>
         </div>
       </div>
-      
-      <div className="flex items-center justify-between mt-3">
-        <span className="text-xs text-[var(--text-secondary)]">{totalYearly} submissions in 2026</span>
-        <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-tertiary)]">
-          <span>Less</span>
-          {[0, 1, 2, 3, 4].map(i => (
-            <div
-              key={i}
-              className={`rounded-[3px] ${getColor(i === 0 ? 0 : (maxCount / 4) * i)}`}
-              style={{ width: CELL_SIZE, height: CELL_SIZE }}
-            />
+      <div className="flex items-center justify-between mt-3 text-caption text-graphite">
+        <span className="tabular-nums">
+          {total} submissions on {activeDays} days in the last year
+        </span>
+        <span className="flex items-center gap-1 text-pencil" aria-hidden>
+          Less
+          {LEVELS.map(c => (
+            <span key={c} className={cx('inline-block rounded-[2px]', c)} style={{ width: CELL, height: CELL }} />
           ))}
-          <span>More</span>
-        </div>
+          More
+        </span>
       </div>
     </div>
   )

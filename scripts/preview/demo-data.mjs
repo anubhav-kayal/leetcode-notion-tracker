@@ -37,7 +37,9 @@ export function buildDemoData(now = Date.now()) {
       const [slug, title, difficulty, topics] = PROBLEMS[Math.floor(rand() * PROBLEMS.length)]
       const ts = now - dayOffset * DAY - Math.floor(rand() * 8) * 3_600_000
       const solvedAlready = problems[slug]?.status === 'Solved'
-      const result = solvedAlready || rand() < 0.6 ? 'Accepted' : ['Wrong Answer', 'Time Limit Exceeded', 'Runtime Error'][Math.floor(rand() * 3)]
+      // A few hard problems stay unsolved so every screen has realistic gaps.
+      const stuck = ['median-of-two-sorted-arrays', 'course-schedule', 'edit-distance'].includes(slug)
+      const result = !stuck && (solvedAlready || rand() < 0.6) ? 'Accepted' : ['Wrong Answer', 'Time Limit Exceeded', 'Runtime Error'][Math.floor(rand() * 3)]
       submissions.push({
         id: `lc-${id++}`, problemSlug: slug, problemTitle: title, difficulty, result,
         language: rand() < 0.7 ? 'cpp' : 'python3', code: '', runtime: `${Math.floor(rand() * 90)} ms`,
