@@ -39,8 +39,8 @@ export interface ProblemRecord {
   title: string
   difficulty: Difficulty
   leetcodeUrl: string
-  notionPageId: string
-  notionPageUrl: string
+  notionPageId?: string
+  notionPageUrl?: string
   status: 'Attempted' | 'Solved'
   attemptCount: number
   lastAttempted: number

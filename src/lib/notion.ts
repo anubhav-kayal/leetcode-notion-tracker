@@ -98,7 +98,7 @@ export async function findProblemBySlug(
   apiKey: string,
   databaseId: string,
   slug: string
-): Promise<{ pageId: string; properties: NotionProperties } | null> {
+): Promise<{ pageId: string; pageUrl: string; properties: NotionProperties } | null> {
   const res = await notionFetch(
     `https://api.notion.com/v1/databases/${databaseId}/query`,
     apiKey,
@@ -112,11 +112,11 @@ export async function findProblemBySlug(
   )
 
   const body = await res.json()
-  const results: Array<{ id: string; properties: NotionProperties }> = body.results ?? []
+  const results: Array<{ id: string; url: string; properties: NotionProperties }> = body.results ?? []
 
   if (results.length === 0) return null
 
-  return { pageId: results[0].id, properties: results[0].properties }
+  return { pageId: results[0].id, pageUrl: results[0].url, properties: results[0].properties }
 }
 
 function buildProperties(
@@ -266,7 +266,7 @@ export async function syncSubmission(
     if (found) {
       const attemptCount = existingProblem.attemptCount + 1
       await updateProblemPage(apiKey, found.pageId, submission, found.properties, attemptCount)
-      return { pageId: found.pageId, pageUrl: existingProblem.notionPageUrl }
+      return { pageId: found.pageId, pageUrl: found.pageUrl }
     }
   }
 
