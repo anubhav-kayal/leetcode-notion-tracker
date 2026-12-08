@@ -1,271 +1,205 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { FlameIcon, CheckCircleIcon, ClockIcon, TrendingUpIcon, ArrowRightIcon } from 'lucide-react'
-import { useStorageData } from '../../hooks/useStorage'
+import { Link, useNavigate } from 'react-router-dom'
+import { CalendarIcon, ExternalLinkIcon } from 'lucide-react'
+import { useSettings, useStorageData } from '../../hooks/useStorage'
+import { useNow } from '../../hooks/useNow'
 import { streakFromSubmissions } from '../../lib/streak'
 import { getReviewQueue } from '../../lib/spaced-repetition'
+import {
+  DEFAULT_DAILY_GOAL,
+  acceptanceRate,
+  daysUntil,
+  difficultySplit,
+  solvedProblems,
+  solvedToday,
+  timeAgo,
+  topicStats,
+} from '../../lib/stats'
+import { LEETCODE_PROBLEMS_URL } from '../../lib/links'
 import { Heatmap } from '../../components/Heatmap'
 import { TrendChart } from '../../components/TrendChart'
-import { Topbar } from '../../components/Topbar'
-import type { ProblemRecord } from '../../lib/types'
+import { HeaderActions } from '../../components/HeaderActions'
+import { CoachPanel } from '../../components/CoachPanel'
+import { Button, DifficultyLabel, EmptyState, Meter, PageHeader, Panel, Skeleton, VerdictMark } from '../../components/ui'
 
-function timeAgo(timestamp: number) {
-  const seconds = Math.floor((Date.now() - timestamp) / 1000)
-  if (seconds < 60) return 'just now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  return `${days}d ago`
+function streakLine(current: number, today: boolean): string {
+  if (current === 0) return 'Solve one problem today to start a streak.'
+  if (!today) return `Solve one problem today to make it ${current + 1}.`
+  return 'Done for today. Come back tomorrow to keep it going.'
 }
 
 export function Overview() {
-  const { data } = useStorageData()
+  const { data, loading } = useStorageData()
+  const { settings } = useSettings()
   const navigate = useNavigate()
-  const [currentInterviewIdx, setCurrentInterviewIdx] = useState(0)
-  
-  const upcomingInterviews = (data.interviews || []).filter(i => i.status === 'Upcoming' && i.date >= Date.now() - 86400000).sort((a, b) => a.date - b.date)
+  const now = useNow()
 
-  const streakInfo = streakFromSubmissions(data.submissions)
-  const reviewItems = getReviewQueue(data.problems)
+  if (loading) {
+    return (
+      <div className="space-y-4" aria-busy>
+        <Skeleton className="h-10 w-48" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-56 w-full" />
+      </div>
+    )
+  }
 
-  const solved = Object.values(data.problems).filter(
-    (p: ProblemRecord) => p.status === 'Solved'
-  ).length
-  const acceptanceRate =
-    data.submissions.length > 0
-      ? Math.round(
-          (data.submissions.filter(s => s.result === 'Accepted').length /
-            data.submissions.length) *
-            100
-        )
-      : 0
+  const problems = Object.values(data.problems)
+  const solved = solvedProblems(data.problems)
+  const split = difficultySplit(solved)
+  const streak = streakFromSubmissions(data.submissions, now)
+  const reviewDue = getReviewQueue(data.problems).length
+  const goal = settings.dailyGoal ?? DEFAULT_DAILY_GOAL
+  const doneToday = solvedToday(data.submissions, now)
+  const weakTopics = topicStats(problems, 2).filter(t => t.rate < 100).slice(0, 5)
+  const recent = [...data.submissions].reverse().slice(0, 6)
+  const interviews = data.interviews
+    .filter(i => i.status === 'Upcoming' && daysUntil(i.date, now) >= 0)
+    .sort((a, b) => a.date - b.date)
 
-  const stats = [
-    { icon: FlameIcon, label: 'Current Streak', value: `${streakInfo.currentStreak}`, change: 'Keep it up!', changeIcon: TrendingUpIcon, changeColor: 'text-[var(--success)]', color: 'text-[var(--warning)]', bg: 'bg-[var(--warning-soft)]' },
-    { icon: CheckCircleIcon, label: 'Problems Solved', value: String(solved), change: '+2 today', changeIcon: TrendingUpIcon, changeColor: 'text-[var(--success)]', color: 'text-[var(--success)]', bg: 'bg-[var(--success-soft)]' },
-    { icon: ClockIcon, label: 'Review Queue', value: String(reviewItems.length), change: reviewItems.length > 0 ? 'Due today' : 'All caught up', changeIcon: ClockIcon, changeColor: reviewItems.length > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-tertiary)]', color: 'text-[var(--accent)]', bg: 'bg-[var(--accent-soft)]' },
-    { icon: TrendingUpIcon, label: 'Acceptance Rate', value: `${acceptanceRate}%`, change: 'Based on submissions', changeIcon: ClockIcon, changeColor: 'text-[var(--text-tertiary)]', color: 'text-[var(--text-secondary)]', bg: 'bg-[var(--surface-input)]' },
-  ]
+  const header = (
+    <PageHeader
+      title="Overview"
+      description={new Date(now).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+      actions={<HeaderActions />}
+    />
+  )
 
-  // Calculate topic weakness
-  const topicStats = Object.values(data.problems).reduce((acc, p) => {
-    if (!p.topics) return acc
-    p.topics.forEach(t => {
-      if (!acc[t]) acc[t] = { name: t, total: 0, solved: 0 }
-      acc[t].total++
-      if (p.status === 'Solved') acc[t].solved++
-    })
-    return acc
-  }, {} as Record<string, { name: string; total: number; solved: number }>)
-  
-  const topicsList = Object.values(topicStats)
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 5)
-    .map(t => {
-      const pct = Math.round((t.solved / Math.max(t.total, 1)) * 100)
-      return {
-        ...t,
-        percentage: pct,
-        color: pct < 50 ? 'bg-[var(--danger)]' : pct <= 70 ? 'bg-[var(--warning)]' : 'bg-[var(--accent)]',
-        textColor: pct < 50 ? 'text-[var(--danger)]' : pct <= 70 ? 'text-[var(--warning)]' : 'text-[var(--accent)]'
-      }
-    })
-
-  const recentSubmissions = [...data.submissions].reverse().slice(0, 5)
+  if (data.submissions.length === 0) {
+    return (
+      <div className="pb-10">
+        {header}
+        <EmptyState
+          title="Your practice log is empty"
+          action={
+            <a href={LEETCODE_PROBLEMS_URL} target="_blank" rel="noreferrer">
+              <Button variant="primary">
+                Open LeetCode problems <ExternalLinkIcon size={14} />
+              </Button>
+            </a>
+          }
+        >
+          Submit a solution on LeetCode and it appears here within a second, with your streak, heatmap and review
+          schedule.
+        </EmptyState>
+      </div>
+    )
+  }
 
   return (
-    <div className="pb-10">
-      <Topbar title="Overview" streakCount={streakInfo.currentStreak} />
+    <div className="pb-10 space-y-5">
+      {header}
 
       {data.syncError && (
-        <div role="alert" className="bg-[var(--warning-soft)] border border-[var(--warning)]/20 rounded-xl p-4 mb-6 flex items-center justify-between gap-4">
-          <div className="text-sm">
-            <div className="font-medium text-[var(--warning)]">Notion sync paused</div>
-            <div className="text-[var(--text-secondary)] text-xs mt-0.5">{data.syncError.message} Your progress is still saved here.</div>
-          </div>
-          <button onClick={() => navigate('/settings')} className="shrink-0 flex items-center gap-1.5 text-xs font-medium text-[var(--warning)]">
-            Fix in Settings <ArrowRightIcon size={14} />
-          </button>
+        <div role="alert" className="flex items-center justify-between gap-4 rounded-panel border border-warn/30 bg-warn/10 px-5 py-3">
+          <p className="text-body text-ink">
+            <span className="font-semibold">Notion sync paused.</span> {data.syncError.message} Your progress is still
+            saved here.
+          </p>
+          <Button size="sm" onClick={() => navigate('/settings')}>
+            Fix in Settings
+          </Button>
         </div>
       )}
 
-      {upcomingInterviews.length > 0 && (() => {
-        const current = upcomingInterviews[currentInterviewIdx]
-        if (!current) return null
-        
-        const daysLeft = Math.max(0, Math.ceil((current.date - Date.now()) / 86400000))
-        const targetProgress = Math.min((solved / 120) * 100, 100)
-        
-        return (
-          <div className="bg-[var(--warning-soft)] border border-[var(--warning)]/25 rounded-2xl px-6 py-4 mb-6 flex items-center gap-8 relative group">
-            <div className="flex flex-col items-center justify-center min-w-[64px]">
-              <span className="text-5xl font-medium text-[var(--warning)] leading-none tracking-tighter">{daysLeft}</span>
-              <span className="text-[10px] font-medium uppercase tracking-widest text-[var(--warning)]/60 mt-1">days left</span>
+      <section className="graph-paper rounded-panel border border-rule bg-card grid grid-cols-[1fr_auto] gap-8 px-8 py-7">
+        <div>
+          <p className="text-hero font-semibold text-ink tabular-nums">
+            <span className="highlighter">{streak.currentStreak}</span>
+            <span className="text-display text-graphite font-medium ml-3">day streak</span>
+          </p>
+          <p className="text-lead text-graphite mt-3">{streakLine(streak.currentStreak, streak.todaySubmitted)}</p>
+          <p className="text-caption text-pencil mt-1 tabular-nums">Longest streak: {streak.longestStreak} days</p>
+        </div>
+        <div className="w-64 self-center space-y-4">
+          <div>
+            <div className="flex items-baseline justify-between text-body mb-1.5">
+              <span className="text-graphite">Solved today</span>
+              <span className="font-semibold tabular-nums text-ink">
+                {doneToday} / {goal}
+              </span>
             </div>
-            
-            <div className="w-px h-10 bg-[var(--warning)]/20"></div>
-            
-            <div className="flex-1">
-              <div className="text-sm font-medium text-[var(--text-primary)] mb-2">{current.company} Interview</div>
-              <div className="h-1.5 bg-[var(--warning)]/15 rounded-full overflow-hidden mb-1.5">
-                <div className="h-full bg-[var(--warning)] rounded-full transition-all" style={{ width: `${targetProgress}%` }}></div>
-              </div>
-              <div className="text-xs text-[var(--text-secondary)]">{solved} of 120 target problems completed</div>
-            </div>
-            
-            <div className="flex flex-col items-end justify-center">
-              <div className="flex gap-1 mb-1.5">
-                <div className="w-2 h-2 rounded-sm bg-[var(--accent)]"></div>
-                <div className="w-2 h-2 rounded-sm bg-[var(--accent)]"></div>
-                <div className="w-2 h-2 rounded-sm bg-[var(--border-default)]"></div>
-              </div>
-              <span className="text-xs text-[var(--text-secondary)]">2 / 3 today</span>
-            </div>
-
-            {upcomingInterviews.length > 1 && (
-              <div className="absolute top-4 right-4 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button 
-                  onClick={() => setCurrentInterviewIdx(i => i === 0 ? upcomingInterviews.length - 1 : i - 1)}
-                  className="p-1 rounded bg-[var(--surface-input)] hover:bg-[var(--surface-raised)] border border-[var(--border-default)] text-[var(--text-secondary)] transition-colors"
-                >
-                  <ChevronLeftIcon size={14} />
-                </button>
-                <span className="text-[10px] text-[var(--text-tertiary)] px-1">{currentInterviewIdx + 1} / {upcomingInterviews.length}</span>
-                <button 
-                  onClick={() => setCurrentInterviewIdx(i => (i + 1) % upcomingInterviews.length)}
-                  className="p-1 rounded bg-[var(--surface-input)] hover:bg-[var(--surface-raised)] border border-[var(--border-default)] text-[var(--text-secondary)] transition-colors"
-                >
-                  <ChevronRightIcon size={14} />
-                </button>
-              </div>
-            )}
+            <Meter value={(doneToday / goal) * 100} tone={doneToday >= goal ? 'ok' : 'pen'} label="Today's goal" />
           </div>
-        )
-      })()}
+          <Button variant={reviewDue ? 'primary' : 'secondary'} className="w-full" onClick={() => navigate('/review')}>
+            {reviewDue ? `Review ${reviewDue} due problem${reviewDue === 1 ? '' : 's'}` : 'No reviews due'}
+          </Button>
+        </div>
+      </section>
 
-      <div className="grid grid-cols-4 gap-4 mb-6">
-        {stats.map(stat => (
-          <div key={stat.label} className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5 hover:shadow-sm transition-all duration-150">
-            <div className="flex items-start justify-between mb-2">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)] tracking-wide uppercase">{stat.label}</span>
-              <div className={`w-[30px] h-[30px] rounded-lg flex items-center justify-center ${stat.bg}`}>
-                <stat.icon size={16} className={stat.color} />
-              </div>
-            </div>
-            <p className="text-[28px] font-medium text-[var(--text-primary)] leading-none mt-3 mb-1.5 tracking-tight">{stat.value}</p>
-            <div className={`text-xs flex items-center gap-1 ${stat.changeColor}`}>
-              <stat.changeIcon size={12} />
-              {stat.change}
-            </div>
+      {interviews.length > 0 && (
+        <Link to="/interviews" className="flex items-center gap-3 rounded-panel border border-rule bg-card px-5 py-3 hover:border-rule-strong">
+          <CalendarIcon size={16} className="text-graphite" />
+          <span className="text-body text-ink">
+            <span className="font-semibold">{interviews[0].company}</span> interview{' '}
+            {daysUntil(interviews[0].date, now) === 0 ? 'today' : `in ${daysUntil(interviews[0].date, now)} days`}
+          </span>
+          {interviews.length > 1 && <span className="text-caption text-pencil">+{interviews.length - 1} more</span>}
+        </Link>
+      )}
+
+      <dl className="grid grid-cols-4 divide-x divide-rule rounded-panel border border-rule bg-card">
+        {[
+          { label: 'Problems solved', value: solved.length, detail: `${split.Easy} easy, ${split.Medium} medium, ${split.Hard} hard` },
+          { label: 'Acceptance rate', value: `${acceptanceRate(data.submissions)}%`, detail: `${data.submissions.length} submissions` },
+          { label: 'Still unsolved', value: problems.length - solved.length, detail: 'Attempted, not accepted yet' },
+          { label: 'Active days', value: streak.totalActiveDays, detail: 'Days with a submission' },
+        ].map(s => (
+          <div key={s.label} className="px-5 py-4">
+            <dt className="text-caption text-graphite">{s.label}</dt>
+            <dd className="text-display font-semibold text-ink tabular-nums mt-1">{s.value}</dd>
+            <dd className="text-caption text-pencil mt-0.5">{s.detail}</dd>
           </div>
         ))}
-      </div>
+      </dl>
 
-      <div className="mb-10">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-            Submission Activity
-          </h2>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm overflow-x-auto">
-          <Heatmap submissions={data.submissions} />
-        </div>
-      </div>
+      <Panel title="Activity">
+        <Heatmap submissions={data.submissions} now={now} />
+      </Panel>
 
-      <div className="grid grid-cols-2 gap-4 mb-6">
-        <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-[11px] font-medium text-[var(--text-secondary)] tracking-wide uppercase">
-              30-Day Trend
-            </h2>
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-[2px] bg-[var(--accent)]"></div>
-                <span className="text-[11px] text-[var(--text-secondary)]">Accepted</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-[2px] bg-[var(--danger)]"></div>
-                <span className="text-[11px] text-[var(--text-secondary)]">Failed</span>
-              </div>
-            </div>
-          </div>
-          <TrendChart submissions={data.submissions} />
-        </div>
-        
-        <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-[11px] font-medium text-[var(--text-secondary)] tracking-wide uppercase">
-              Topic Weakness
-            </h2>
-          </div>
-          <div className="flex flex-col">
-            {topicsList.length > 0 ? topicsList.map(t => (
-              <div key={t.name} className="flex items-center gap-3 mb-3 last:mb-0">
-                <div className="text-xs text-[var(--text-secondary)] w-[100px] shrink-0 truncate">{t.name}</div>
-                <div className="flex-1 h-1.5 bg-[var(--surface-input)] rounded-full overflow-hidden">
-                  <div className={`h-full rounded-full ${t.color} transition-all duration-300`} style={{ width: `${t.percentage}%` }}></div>
-                </div>
-                <div className={`text-xs w-8 text-right font-medium ${t.textColor}`}>{t.percentage}%</div>
-              </div>
-            )) : (
-              <div className="flex flex-col items-center justify-center py-6 text-center">
-                <div className="w-10 h-10 rounded-xl bg-[var(--surface-input)] flex items-center justify-center mb-3">
-                  <TrendingUpIcon size={20} className="text-[var(--text-tertiary)]" />
-                </div>
-                <h3 className="text-sm font-medium text-[var(--text-primary)]">No topics yet</h3>
-                <p className="text-xs text-[var(--text-tertiary)] mt-1 max-w-[200px] leading-relaxed">Solve problems to see topic weaknesses</p>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5 mb-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-[11px] font-medium text-[var(--text-secondary)] tracking-wide uppercase">
-            Recent Submissions
-          </h2>
-        </div>
-        <div className="w-full flex flex-col">
-          {recentSubmissions.length > 0 ? recentSubmissions.map(s => {
-            const p = data.problems[s.problemSlug]
-            if (!p) return null
-            return (
-              <div key={s.timestamp} className="flex items-center gap-3 py-3 border-b border-[var(--border-subtle)] last:border-0 px-2 -mx-2 rounded-lg">
-                <div className={`w-1.5 h-1.5 rounded-full ${s.result === 'Accepted' ? 'bg-[var(--success)]' : 'bg-[var(--danger)]'}`} />
-                <div className="text-sm font-medium text-[var(--text-primary)] flex-1 truncate">{p.title}</div>
-                
-                <div className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-                  p.difficulty === 'Easy' ? 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success)]/20' :
-                  p.difficulty === 'Medium' ? 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning)]/20' :
-                  'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger)]/20'
-                }`}>
-                  {p.difficulty}
-                </div>
-                
-                <div className="text-[11px] text-[var(--text-tertiary)] w-32 truncate text-right">
-                  {p.topics?.slice(0, 2).join(', ') || 'No topics'}
-                </div>
-                
-                <div className="text-xs text-[var(--text-tertiary)] whitespace-nowrap w-28 text-right">
-                  {timeAgo(s.timestamp)}{s.timeSeconds ? ` · ${Math.floor(s.timeSeconds / 60)}m ${s.timeSeconds % 60}s` : ''}
-                </div>
-              </div>
-            )
-          }) : (
-            <div className="flex flex-col items-center justify-center py-10 text-center">
-              <div className="w-10 h-10 rounded-xl bg-[var(--surface-input)] flex items-center justify-center mb-3">
-                <CheckCircleIcon size={20} className="text-[var(--text-tertiary)]" />
-              </div>
-              <h3 className="text-sm font-medium text-[var(--text-primary)]">No submissions yet</h3>
-              <p className="text-xs text-[var(--text-tertiary)] mt-1 max-w-[200px] leading-relaxed">Solve a problem on LeetCode and it'll appear here automatically</p>
-            </div>
+      <div className="grid grid-cols-2 gap-5">
+        <Panel title="Topics to work on" action={<span className="text-caption text-pencil">Solved / attempted</span>}>
+          {weakTopics.length ? (
+            <ul className="space-y-3">
+              {weakTopics.map(t => (
+                <li key={t.name}>
+                  <div className="flex justify-between text-body mb-1">
+                    <span className="text-ink">{t.name}</span>
+                    <span className="tabular-nums text-graphite">
+                      {t.solved} / {t.attempted}
+                    </span>
+                  </div>
+                  <Meter value={t.rate} tone={t.rate < 50 ? 'bad' : 'warn'} label={`${t.name} solve rate`} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-body text-graphite">
+              Every topic you've tried twice or more is fully solved. Pick a new topic on LeetCode to keep growing.
+            </p>
           )}
-        </div>
+        </Panel>
+        <Panel title="Weekly submissions" action={<span className="text-caption text-pencil">Last 8 weeks</span>}>
+          <TrendChart submissions={data.submissions} now={now} />
+        </Panel>
       </div>
+
+      <Panel title="Recent submissions" action={<Link to="/history" className="text-caption text-pen hover:underline">All problems</Link>} padded={false}>
+        <ul className="divide-y divide-rule border-t border-rule">
+          {recent.map(s => (
+            <li key={s.id} className="flex items-center gap-3 px-5 py-2.5 text-body">
+              <VerdictMark result={s.result} />
+              <a href={s.leetcodeUrl} target="_blank" rel="noreferrer" className="flex-1 truncate text-ink hover:underline">
+                {s.problemTitle}
+              </a>
+              <span className="w-36 text-caption text-graphite truncate">{s.result}</span>
+              <span className="w-16"><DifficultyLabel difficulty={s.difficulty} /></span>
+              <span className="w-20 text-right text-caption text-pencil">{timeAgo(s.timestamp, now)}</span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      {settings.claudeApiKey && <CoachPanel />}
     </div>
   )
 }

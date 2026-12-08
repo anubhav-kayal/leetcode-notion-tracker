@@ -60,6 +60,8 @@ export interface Settings {
   claudeApiKey: string
   theme: 'light' | 'dark' | 'system'
   targetCompany?: string
+  /** Problems to solve per day; drives the "today" progress ring. */
+  dailyGoal?: number
 }
 
 export interface Interview {
