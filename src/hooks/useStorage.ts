@@ -19,7 +19,6 @@ const DEFAULT_DATA: StorageData = {
   totalSolved: 0,
   insight: null,
   pendingQueue: [],
-  reviewQueue: [],
   companyList: [...TOP_COMPANIES],
   interviews: [],
 }

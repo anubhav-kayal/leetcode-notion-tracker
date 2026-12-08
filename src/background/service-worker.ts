@@ -18,7 +18,6 @@ function getDefaultStorage(): StorageData {
     totalSolved: 0,
     insight: null,
     pendingQueue: [],
-    reviewQueue: [],
     companyList: [...TOP_COMPANIES],
     interviews: [],
   }

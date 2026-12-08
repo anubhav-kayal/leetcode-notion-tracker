@@ -339,32 +339,3 @@ export async function updateNote(
     )
   }
 }
-
-export async function queryDatabaseProblems(
-  apiKey: string,
-  databaseId: string
-): Promise<Array<{ pageId: string; properties: NotionProperties }>> {
-  const results: Array<{ pageId: string; properties: NotionProperties }> = []
-  let cursor: string | null = null
-
-  for (let i = 0; i < 10; i++) {
-    const body: Record<string, unknown> = { page_size: 100 }
-    if (cursor) body.start_cursor = cursor
-
-    const res = await notionFetch(
-      `https://api.notion.com/v1/databases/${databaseId}/query`,
-      apiKey,
-      body
-    )
-
-    const data = await res.json()
-    for (const item of data.results ?? []) {
-      results.push({ pageId: item.id, properties: item.properties })
-    }
-
-    if (!data.has_more) break
-    cursor = data.next_cursor
-  }
-
-  return results
-}

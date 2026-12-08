@@ -77,7 +77,6 @@ export interface StorageData {
   totalSolved: number
   insight: { text: string; generatedAt: number } | null
   pendingQueue: Submission[]
-  reviewQueue: string[]
   companyList: string[]
   interviews: Interview[]
 }

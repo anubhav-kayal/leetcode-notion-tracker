@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# macOS AppleDouble files (external drives)
+._*
+
+# Release artifacts
+release/

@@ -1,4 +1,4 @@
-import type { StorageData, ProblemRecord, SM2State } from './types'
+import type { ProblemRecord, SM2State } from './types'
 
 export interface ReviewItem {
   slug: string
@@ -84,16 +84,4 @@ export function getReviewQueue(
 
   // Sort by most overdue first
   return items.sort((a, b) => a.dueDate - b.dueDate)
-}
-
-export function addToReviewQueue(data: StorageData, slug: string): StorageData {
-  if (!data.reviewQueue.includes(slug)) {
-    data.reviewQueue.push(slug)
-  }
-  return data
-}
-
-export function removeFromReviewQueue(data: StorageData, slug: string): StorageData {
-  data.reviewQueue = data.reviewQueue.filter(s => s !== slug)
-  return data
 }
