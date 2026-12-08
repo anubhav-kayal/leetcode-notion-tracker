@@ -3,6 +3,7 @@ import { EyeIcon, EyeOffIcon, MonitorIcon, SunIcon, MoonIcon, DatabaseIcon, Brai
 import { useSettings, useStorageData } from '../../hooks/useStorage'
 import { generateInsight } from '../../lib/claude'
 import { createDefaultData } from '../../lib/storage'
+import { BackupPanel } from '../../components/BackupPanel'
 import type { Settings as SettingsType } from '../../lib/types'
 
 function InputField({
@@ -237,6 +238,8 @@ export function Settings() {
           </button>
         </div>
       </div>
+
+      <BackupPanel data={data} updateData={updateData} />
 
       <div className="bg-[var(--danger-soft)] border border-[var(--danger)]/20 rounded-xl mb-4">
         <div className="px-5 py-4 border-b border-[var(--danger)]/10 flex items-center gap-3">
