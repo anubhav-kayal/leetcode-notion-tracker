@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback } from 'react'
 import type { StorageData, Settings } from '../lib/types'
 import {
   DATA_KEY,
+  SECRETS_KEY,
   SETTINGS_KEY,
   DEFAULT_SETTINGS,
   createDefaultData,
   migrateData,
-  mergeSettings,
+  readSettings,
+  writeSettings,
 } from '../lib/storage'
 
 export function useStorageData() {
@@ -43,24 +45,23 @@ export function useSettings() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    chrome.storage.sync.get(SETTINGS_KEY).then(result => {
-      setSettings(mergeSettings(result[SETTINGS_KEY]))
-      setLoading(false)
-    })
+    const load = () =>
+      readSettings().then(next => {
+        setSettings(next)
+        setLoading(false)
+      })
+    load()
 
     const handler = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes[SETTINGS_KEY]) {
-        setSettings(mergeSettings(changes[SETTINGS_KEY].newValue))
-      }
+      if (changes[SETTINGS_KEY] || changes[SECRETS_KEY]) load()
     }
-    chrome.storage.sync.onChanged.addListener(handler)
-    return () => chrome.storage.sync.onChanged.removeListener(handler)
+    chrome.storage.onChanged.addListener(handler)
+    return () => chrome.storage.onChanged.removeListener(handler)
   }, [])
 
   const updateSettings = useCallback(async (updater: (prev: Settings) => Settings) => {
-    const result = await chrome.storage.sync.get(SETTINGS_KEY)
-    const next = updater(mergeSettings(result[SETTINGS_KEY]))
-    await chrome.storage.sync.set({ [SETTINGS_KEY]: next })
+    const next = updater(await readSettings())
+    await writeSettings(next)
     setSettings(next)
   }, [])
 

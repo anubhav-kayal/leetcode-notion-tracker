@@ -1,7 +1,7 @@
 import type { Settings, StorageData, Submission, SyncError } from '../lib/types'
 import { NotionAuthError, NotionNotFoundError } from '../lib/types'
 import { findProblemBySlug, syncSubmission, updateCompanies, updateNote } from '../lib/notion'
-import { mutateData, readData, readSettings } from '../lib/storage'
+import { SECRETS_KEY, mutateData, readData, readSettings } from '../lib/storage'
 import { markSynced, recordSubmission } from '../lib/tracker'
 
 const RETRY_ALARM = 'retry-pending'
@@ -132,6 +132,6 @@ chrome.alarms.onAlarm.addListener(alarm => {
 })
 
 // Settings saved in the dashboard (e.g. Notion just connected) → try syncing now.
-chrome.storage.sync.onChanged.addListener(changes => {
-  if (changes.leetrackSettings) syncPending().catch(console.error)
+chrome.storage.local.onChanged.addListener(changes => {
+  if (changes[SECRETS_KEY]) syncPending().catch(console.error)
 })

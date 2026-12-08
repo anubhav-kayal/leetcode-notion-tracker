@@ -9,6 +9,11 @@ import { TOP_COMPANIES } from './types'
 
 export const DATA_KEY = 'leetrackData'
 export const SETTINGS_KEY = 'leetrackSettings'
+/** API tokens live in storage.local so they never roam via Chrome Sync. */
+export const SECRETS_KEY = 'leetrackSecrets'
+
+const SECRET_FIELDS = ['notionApiKey', 'notionDatabaseId', 'claudeApiKey'] as const
+type SecretField = (typeof SECRET_FIELDS)[number]
 
 /** Bump when StorageData changes shape and add a step to migrateData(). */
 export const SCHEMA_VERSION = 2
@@ -106,7 +111,49 @@ export function mutateData<T = void>(mutator: (data: StorageData) => T): Promise
   return run
 }
 
+function splitSettings(settings: Settings) {
+  const secrets: Partial<Pick<Settings, SecretField>> = {}
+  const prefs: Record<string, unknown> = { ...settings }
+  for (const field of SECRET_FIELDS) {
+    secrets[field] = settings[field]
+    delete prefs[field]
+  }
+  return { prefs, secrets }
+}
+
+/**
+ * Settings = preferences (storage.sync) + secrets (storage.local).
+ * Moves secrets saved by v1 (which kept them in sync storage) on first read.
+ */
 export async function readSettings(): Promise<Settings> {
-  const result = await chrome.storage.sync.get(SETTINGS_KEY)
-  return mergeSettings(result[SETTINGS_KEY])
+  const [syncResult, localResult] = await Promise.all([
+    chrome.storage.sync.get(SETTINGS_KEY),
+    chrome.storage.local.get(SECRETS_KEY),
+  ])
+  const prefs = isRecord(syncResult[SETTINGS_KEY]) ? syncResult[SETTINGS_KEY] : {}
+  const secrets = isRecord(localResult[SECRETS_KEY]) ? localResult[SECRETS_KEY] : {}
+
+  const legacy = SECRET_FIELDS.some(f => f in prefs)
+  const settings = mergeSettings({ ...prefs, ...secrets })
+  if (legacy) {
+    const migrated = mergeSettings({ ...prefs, ...secrets, ...pick(prefs, secrets) })
+    await writeSettings(migrated)
+    return migrated
+  }
+  return settings
+}
+
+/** Legacy values win only where no local secret exists yet. */
+function pick(prefs: Record<string, unknown>, secrets: Record<string, unknown>) {
+  const out: Record<string, unknown> = {}
+  for (const f of SECRET_FIELDS) {
+    if (!secrets[f] && prefs[f]) out[f] = prefs[f]
+  }
+  return out
+}
+
+export async function writeSettings(settings: Settings): Promise<void> {
+  const { prefs, secrets } = splitSettings(settings)
+  await chrome.storage.local.set({ [SECRETS_KEY]: secrets })
+  await chrome.storage.sync.set({ [SETTINGS_KEY]: prefs })
 }
