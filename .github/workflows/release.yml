@@ -1,0 +1,62 @@
+name: Release
+
+# Runs when a version tag is pushed (npm run release -- patch && git push --follow-tags).
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # Job-level so the store step's `if` can see whether the secret is set.
+      EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Check the tag matches package.json
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION" >&2
+            exit 1
+          fi
+
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run zip
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          node -e '
+            const v = process.env.GITHUB_REF_NAME.slice(1)
+            const md = require("fs").readFileSync("CHANGELOG.md", "utf8")
+            const start = md.indexOf("## [" + v + "]")
+            const rest = start < 0 ? "" : md.slice(md.indexOf("\n", start) + 1)
+            const end = rest.indexOf("\n## [")
+            require("fs").writeFileSync("notes.md", (end < 0 ? rest : rest.slice(0, end)).trim() || "See CHANGELOG.md")
+          '
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/*.zip --title "LeetTrack $GITHUB_REF_NAME" --notes-file notes.md
+
+      # Skipped until the Chrome Web Store secrets are added (see docs/RELEASING.md).
+      - name: Upload and publish to the Chrome Web Store
+        if: ${{ env.EXTENSION_ID != '' }}
+        env:
+          PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: npx --yes chrome-webstore-upload-cli@4.0.2 --source "release/leettrack-$GITHUB_REF_NAME.zip"
