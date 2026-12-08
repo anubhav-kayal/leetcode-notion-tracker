@@ -10,33 +10,32 @@ const DOM_FALLBACK_DELAY_MS = 20_000
 const fallbackTimers = new Map<string, number>()
 const sentIds = new Set<string>()
 
-function injectWidget(slug: string) {
-  let container = document.getElementById('leettrack-widget-root')
-  if (container) return
+/** Shadow-DOM styles: tokens defined on :root must also apply to the shadow host. */
+const shadowStyles = styles.replace(/:root\b/g, ':root, :host')
 
-  container = document.createElement('div')
+function injectWidget(slug: string, title: string, result: SubmissionResult) {
+  if (document.getElementById('leettrack-widget-root')) return
+
+  const container = document.createElement('div')
   container.id = 'leettrack-widget-root'
   document.body.appendChild(container)
 
   const shadow = container.attachShadow({ mode: 'open' })
-  
   const styleEl = document.createElement('style')
-  styleEl.textContent = styles
+  styleEl.textContent = shadowStyles
   shadow.appendChild(styleEl)
 
+  // Follow LeetCode's own light/dark theme.
   const rootEl = document.createElement('div')
+  if (document.documentElement.classList.contains('dark')) rootEl.className = 'dark'
   shadow.appendChild(rootEl)
 
   const root = createRoot(rootEl)
-
-  function close() {
+  const close = () => {
     root.unmount()
-    container?.remove()
+    container.remove()
   }
-
-  root.render(<FloatingWidget slug={slug} onClose={close} />)
-  
-  setTimeout(close, 30000)
+  root.render(<FloatingWidget slug={slug} title={title} result={result} onClose={close} />)
 }
 
 interface ParsedSubmission {
@@ -150,7 +149,7 @@ function sendSubmission(parsed: ParsedSubmission): void {
     return
   }
 
-  injectWidget(problem.slug)
+  injectWidget(problem.slug, problem.title, parsed.result)
 }
 
 function readVerdictFromPage(): SubmissionResult | null {
