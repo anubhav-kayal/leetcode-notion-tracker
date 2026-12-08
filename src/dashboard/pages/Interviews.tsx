@@ -1,207 +1,118 @@
-import { useState } from 'react'
-import { CalendarIcon, PlusIcon, TrashIcon, BuildingIcon } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { Trash2Icon } from 'lucide-react'
 import { useStorageData } from '../../hooks/useStorage'
-import { Topbar } from '../../components/Topbar'
+import { useNow } from '../../hooks/useNow'
+import { daysUntil } from '../../lib/stats'
 import type { Interview } from '../../lib/types'
+import { Button, EmptyState, PageHeader, Panel } from '../../components/ui'
+import { cx, inputClass } from '../../components/cx'
+
+function countdown(days: number): string {
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  return `In ${days} days`
+}
 
 export function Interviews() {
   const { data, updateData } = useStorageData()
-  const [isAdding, setIsAdding] = useState(false)
-  const [newCompany, setNewCompany] = useState('')
-  const [newDateStr, setNewDateStr] = useState('')
+  const now = useNow()
+  const [company, setCompany] = useState('')
+  const [date, setDate] = useState('')
 
-  const interviews = data.interviews || []
-  
-  const upcoming = interviews.filter(i => i.status === 'Upcoming' && i.date >= Date.now() - 86400000).sort((a, b) => a.date - b.date)
-  const past = interviews.filter(i => i.status !== 'Upcoming' || i.date < Date.now() - 86400000).sort((a, b) => b.date - a.date)
+  const interviews = data.interviews ?? []
+  const isUpcoming = (i: Interview) => i.status === 'Upcoming' && daysUntil(i.date, now) >= 0
+  const upcoming = interviews.filter(isUpcoming).sort((a, b) => a.date - b.date)
+  const past = interviews.filter(i => !isUpcoming(i)).sort((a, b) => b.date - a.date)
 
-  async function handleAdd(e: React.FormEvent) {
+  async function add(e: FormEvent) {
     e.preventDefault()
-    if (!newCompany.trim() || !newDateStr) return
-    
-    const newInterview: Interview = {
-      id: crypto.randomUUID(),
-      company: newCompany.trim(),
-      date: new Date(newDateStr).getTime(),
-      status: 'Upcoming'
-    }
-
-    await updateData(prev => ({
-      ...prev,
-      interviews: [...(prev.interviews || []), newInterview]
-    }))
-
-    setNewCompany('')
-    setNewDateStr('')
-    setIsAdding(false)
+    if (!company.trim() || !date) return
+    // Parse yyyy-mm-dd as a local date, not UTC midnight.
+    const [y, m, d] = date.split('-').map(Number)
+    const interview: Interview = { id: crypto.randomUUID(), company: company.trim(), date: new Date(y, m - 1, d).getTime(), status: 'Upcoming' }
+    await updateData(prev => ({ ...prev, interviews: [...(prev.interviews ?? []), interview] }))
+    setCompany('')
+    setDate('')
   }
 
-  async function handleDelete(id: string) {
-    await updateData(prev => ({
+  const update = (id: string, change: (i: Interview) => Interview | null) =>
+    updateData(prev => ({
       ...prev,
-      interviews: (prev.interviews || []).filter(i => i.id !== id)
+      interviews: (prev.interviews ?? []).flatMap(i => (i.id === id ? (change(i) ?? []) : [i])),
     }))
-  }
-
-  async function handleStatusToggle(id: string) {
-    await updateData(prev => ({
-      ...prev,
-      interviews: (prev.interviews || []).map(i => {
-        if (i.id === id) {
-          return { ...i, status: i.status === 'Upcoming' ? 'Completed' : 'Upcoming' }
-        }
-        return i
-      })
-    }))
-  }
 
   return (
-    <div className="pb-10">
-      <Topbar title="Interviews" streakCount={data.streak} />
+    <div className="pb-10 space-y-5">
+      <PageHeader title="Interviews" description="Add upcoming interviews to see a countdown on your Overview and keep your practice pointed at a date." />
 
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-sm font-medium text-[var(--text-secondary)] uppercase tracking-wider">Upcoming Interviews</h2>
-        <button 
-          onClick={() => setIsAdding(!isAdding)}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-medium hover:brightness-110 transition-all shadow-sm"
-        >
-          {isAdding ? <span className="px-2">Cancel</span> : <><PlusIcon size={14} /> Schedule New</>}
-        </button>
-      </div>
-
-      {isAdding && (
-        <form onSubmit={handleAdd} className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5 mb-6 flex items-end gap-4 shadow-sm animate-in fade-in slide-in-from-top-2">
-          <div className="flex-1">
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Company Name</label>
-            <div className="relative">
-              <BuildingIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
-              <input 
-                type="text" 
-                required
-                value={newCompany}
-                onChange={e => setNewCompany(e.target.value)}
-                placeholder="e.g. Google"
-                className="w-full bg-[var(--surface-input)] border border-[var(--border-default)] rounded-lg py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] transition-colors"
-              />
-            </div>
-          </div>
-          <div className="flex-1">
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Interview Date</label>
-            <div className="relative">
-              <CalendarIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
-              <input 
-                type="date" 
-                required
-                value={newDateStr}
-                onChange={e => setNewDateStr(e.target.value)}
-                className="w-full bg-[var(--surface-input)] border border-[var(--border-default)] rounded-lg py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] transition-colors"
-              />
-            </div>
-          </div>
-          <button type="submit" className="px-5 py-2.5 rounded-lg bg-[var(--accent)] text-white text-sm font-medium hover:brightness-110 transition-all shadow-sm">
-            Save
-          </button>
-        </form>
-      )}
-
-      {upcoming.length === 0 && !isAdding ? (
-        <div className="bg-[var(--surface-card)] border border-[var(--border-default)] border-dashed rounded-xl p-10 flex flex-col items-center justify-center text-center mb-8">
-          <CalendarIcon size={32} className="text-[var(--text-tertiary)] mb-3" />
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">No upcoming interviews</h3>
-          <p className="text-xs text-[var(--text-secondary)] mt-1 mb-4">Keep tracking your progress and schedule your next big interview!</p>
-          <button 
-            onClick={() => setIsAdding(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-[var(--text-primary)] text-xs font-medium hover:bg-[var(--surface-raised)] transition-all"
-          >
-            <PlusIcon size={14} /> Schedule Now
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-          {upcoming.map(interview => (
-            <InterviewCard 
-              key={interview.id} 
-              interview={interview} 
-              onDelete={handleDelete}
-              onToggleStatus={handleStatusToggle}
+      <Panel title="Add an interview">
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption text-graphite">Company</span>
+            <input
+              required
+              list="company-options"
+              value={company}
+              onChange={e => setCompany(e.target.value)}
+              placeholder="e.g. Amazon"
+              className={cx(inputClass, 'w-56')}
             />
-          ))}
-        </div>
+            <datalist id="company-options">
+              {data.companyList.map(c => <option key={c} value={c} />)}
+            </datalist>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-caption text-graphite">Date</span>
+            <input required type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />
+          </label>
+          <Button type="submit" variant="primary">Add interview</Button>
+        </form>
+      </Panel>
+
+      {upcoming.length === 0 ? (
+        <EmptyState title="No upcoming interviews">Add one above when you have a date. Past interviews stay listed below.</EmptyState>
+      ) : (
+        <Panel title="Upcoming" padded={false}>
+          <ul className="divide-y divide-rule border-t border-rule">
+            {upcoming.map(i => {
+              const days = daysUntil(i.date, now)
+              return (
+                <li key={i.id} className="flex items-center gap-4 px-5 py-3">
+                  <span className={cx('w-24 text-body font-semibold tabular-nums', days <= 3 ? 'text-bad' : days <= 7 ? 'text-warn' : 'text-pen')}>
+                    {countdown(days)}
+                  </span>
+                  <span className="flex-1 text-body text-ink">{i.company}</span>
+                  <span className="text-caption text-graphite">
+                    {new Date(i.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={() => update(i.id, x => ({ ...x, status: 'Completed' }))}>
+                    Mark done
+                  </Button>
+                  <Button size="sm" variant="ghost" aria-label={`Delete ${i.company} interview`} onClick={() => update(i.id, () => null)}>
+                    <Trash2Icon size={14} />
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
       )}
 
       {past.length > 0 && (
-        <>
-          <h2 className="text-sm font-medium text-[var(--text-secondary)] uppercase tracking-wider mb-4">Past Interviews</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 opacity-70 hover:opacity-100 transition-opacity">
-            {past.map(interview => (
-              <InterviewCard 
-                key={interview.id} 
-                interview={interview} 
-                onDelete={handleDelete}
-                onToggleStatus={handleStatusToggle}
-              />
+        <Panel title="Past" padded={false}>
+          <ul className="divide-y divide-rule border-t border-rule">
+            {past.map(i => (
+              <li key={i.id} className="flex items-center gap-4 px-5 py-2.5 text-graphite">
+                <span className="flex-1 text-body">{i.company}</span>
+                <span className="text-caption">{new Date(i.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                <Button size="sm" variant="ghost" aria-label={`Delete ${i.company} interview`} onClick={() => update(i.id, () => null)}>
+                  <Trash2Icon size={14} />
+                </Button>
+              </li>
             ))}
-          </div>
-        </>
+          </ul>
+        </Panel>
       )}
-    </div>
-  )
-}
-
-function InterviewCard({ interview, onDelete, onToggleStatus }: { interview: Interview, onDelete: (id: string) => void, onToggleStatus: (id: string) => void }) {
-  const daysLeft = Math.ceil((interview.date - Date.now()) / 86400000)
-  const isPast = daysLeft < 0
-
-  return (
-    <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5 relative group hover:shadow-sm transition-all">
-      <div className="flex items-start justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--surface-input)] border border-[var(--border-default)] flex items-center justify-center shrink-0">
-            <BuildingIcon size={18} className="text-[var(--text-secondary)]" />
-          </div>
-          <div>
-            <h3 className="text-base font-semibold text-[var(--text-primary)]">{interview.company}</h3>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <CalendarIcon size={12} className="text-[var(--text-tertiary)]" />
-              <span className="text-xs text-[var(--text-secondary)]">
-                {new Date(interview.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-              </span>
-            </div>
-          </div>
-        </div>
-        <button 
-          onClick={() => onDelete(interview.id)}
-          className="text-[var(--text-tertiary)] hover:text-[var(--danger)] p-1 rounded-md opacity-0 group-hover:opacity-100 transition-all"
-        >
-          <TrashIcon size={14} />
-        </button>
-      </div>
-
-      <div className="flex items-center justify-between pt-4 border-t border-[var(--border-subtle)] mt-2">
-        {isPast ? (
-          <span className="text-xs font-medium px-2.5 py-1 rounded-md bg-[var(--surface-input)] text-[var(--text-secondary)]">
-            Completed
-          </span>
-        ) : (
-          <span className={`text-xs font-bold px-2.5 py-1 rounded-md ${
-            daysLeft <= 3 ? 'bg-[var(--danger-soft)] text-[var(--danger)]' : 
-            daysLeft <= 7 ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 
-            'bg-[var(--accent-soft)] text-[var(--accent)]'
-          }`}>
-            {daysLeft === 0 ? 'Today!' : `${daysLeft} days left`}
-          </span>
-        )}
-        
-        <label className="flex items-center gap-2 cursor-pointer group/toggle">
-          <span className="text-[10px] uppercase font-medium text-[var(--text-tertiary)] group-hover/toggle:text-[var(--text-secondary)] transition-colors">Mark Done</span>
-          <input 
-            type="checkbox" 
-            checked={interview.status === 'Completed' || isPast} 
-            onChange={() => onToggleStatus(interview.id)}
-            className="w-4 h-4 rounded border-[var(--border-default)] text-[var(--accent)] focus:ring-[var(--accent)] bg-[var(--surface-input)] cursor-pointer" 
-          />
-        </label>
-      </div>
     </div>
   )
 }
