@@ -2,56 +2,140 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * LeetTrack design tokens — "practice notebook".
+ * Paper, navy ink, graph-paper rules, and a highlighter reserved for what
+ * matters today. Colors are RGB triplets so Tailwind opacity modifiers work
+ * (see tailwind.config.js). The hex aliases below keep older markup working.
+ */
 :root {
-  --surface-base: #ffffff;
-  --surface-raised: #f8f8fc;
-  --surface-card: #ffffff;
-  --surface-input: #f4f4f8;
-  --border-subtle: rgba(0,0,0,0.06);
-  --border-default: rgba(0,0,0,0.10);
-  --text-primary: #0f0f1a;
-  --text-secondary: #6b7280;
-  --text-tertiary: #9ca3af;
-  --accent: #6366f1;
-  --accent-soft: #eef2ff;
-  --accent-border: #c7d2fe;
-  --success: #16a34a;
-  --success-soft: #f0fdf4;
-  --warning: #d97706;
-  --warning-soft: #fffbeb;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
+  --paper: 246 247 249;
+  --card: 255 255 255;
+  --well: 238 240 244;
+  --ink: 20 33 61;
+  --graphite: 91 100 116;
+  --pencil: 132 141 156;
+  --rule: 221 226 234;
+  --rule-strong: 200 207 219;
+  --pen: 47 91 234;
+  --pen-soft: 233 239 255;
+  --highlight: 255 228 92;
+  --easy: 13 148 136;
+  --medium: 202 138 4;
+  --hard: 225 29 72;
+  --ok: 22 163 74;
+  --warn: 217 119 6;
+  --bad: 220 38 38;
+
+  color-scheme: light;
 }
 
 .dark {
-  --surface-base: #08080f;
-  --surface-raised: #0d0d1a;
-  --surface-card: #111120;
-  --surface-input: #1a1a2e;
-  --border-subtle: rgba(255,255,255,0.04);
-  --border-default: rgba(255,255,255,0.08);
-  --text-primary: #f1f5f9;
-  --text-secondary: #6b7280;
-  --text-tertiary: #374151;
-  --accent: #818cf8;
-  --accent-soft: #1e1b4b;
-  --accent-border: #3730a3;
-  --success: #4ade80;
-  --success-soft: #052e16;
-  --warning: #fbbf24;
-  --warning-soft: #1c1007;
-  --danger: #f87171;
-  --danger-soft: #1a0a0a;
+  --paper: 14 20 32;
+  --card: 21 28 43;
+  --well: 28 37 56;
+  --ink: 230 234 242;
+  --graphite: 152 162 179;
+  --pencil: 112 124 145;
+  --rule: 37 48 71;
+  --rule-strong: 53 66 94;
+  --pen: 124 155 255;
+  --pen-soft: 30 41 77;
+  --highlight: 242 217 78;
+  --easy: 45 212 191;
+  --medium: 250 204 21;
+  --hard: 251 113 133;
+  --ok: 74 222 128;
+  --warn: 251 191 36;
+  --bad: 248 113 113;
+
+  color-scheme: dark;
+}
+
+/* Legacy aliases used by markup not yet migrated to the Tailwind tokens. */
+:root,
+.dark {
+  --surface-base: rgb(var(--paper));
+  --surface-raised: rgb(var(--paper));
+  --surface-card: rgb(var(--card));
+  --surface-input: rgb(var(--well));
+  --border-subtle: rgb(var(--rule));
+  --border-default: rgb(var(--rule-strong));
+  --text-primary: rgb(var(--ink));
+  --text-secondary: rgb(var(--graphite));
+  --text-tertiary: rgb(var(--pencil));
+  --accent: rgb(var(--pen));
+  --accent-soft: rgb(var(--pen-soft));
+  --accent-border: rgb(var(--pen) / 0.35);
+  --success: rgb(var(--ok));
+  --success-soft: rgb(var(--ok) / 0.1);
+  --warning: rgb(var(--warn));
+  --warning-soft: rgb(var(--warn) / 0.1);
+  --danger: rgb(var(--bad));
+  --danger-soft: rgb(var(--bad) / 0.08);
 }
 
 @layer base {
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'tnum' 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    @apply transition-colors duration-150;
-    background-color: var(--surface-base);
-    color: var(--text-primary);
+    background-color: rgb(var(--paper));
+    color: rgb(var(--ink));
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--pen));
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* The highlighter swipe: a slightly tilted marker stroke behind a number. */
+  .highlighter {
+    background-image: linear-gradient(
+      100deg,
+      rgb(var(--highlight) / 0) 0.5%,
+      rgb(var(--highlight) / 0.85) 3%,
+      rgb(var(--highlight) / 0.7) 95%,
+      rgb(var(--highlight) / 0) 99%
+    );
+    background-repeat: no-repeat;
+    background-size: 100% 42%;
+    background-position: 0 85%;
+    padding: 0 0.15em;
+    margin: 0 -0.15em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  .dark .highlighter {
+    color: rgb(var(--ink));
+    background-image: linear-gradient(
+      100deg,
+      rgb(var(--highlight) / 0) 0.5%,
+      rgb(var(--highlight) / 0.35) 3%,
+      rgb(var(--highlight) / 0.3) 95%,
+      rgb(var(--highlight) / 0) 99%
+    );
+  }
+
+  /* Faint graph-paper grid, used once per screen at most. */
+  .graph-paper {
+    background-image:
+      linear-gradient(rgb(var(--rule) / 0.6) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--rule) / 0.6) 1px, transparent 1px);
+    background-size: 16px 16px;
   }
 }

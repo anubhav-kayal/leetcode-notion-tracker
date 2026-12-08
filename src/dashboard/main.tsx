@@ -7,6 +7,7 @@ console.warn = (...args) => {
   originalWarn(...args)
 }
 
+import '../styles/fonts.css'
 import '../styles/globals.css'
 import { DashboardLayout } from './DashboardLayout'
 import { Overview } from './pages/Overview'
