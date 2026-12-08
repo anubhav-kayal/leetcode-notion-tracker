@@ -1,4 +1,5 @@
 import { toNotionLanguage } from './language-map'
+import { localDateKey } from './streak'
 import { NotionAuthError, NotionNotFoundError } from './types'
 import type { Submission, ProblemRecord } from './types'
 
@@ -57,7 +58,7 @@ const DIFFICULTY_MAP: Record<string, string> = {
 }
 
 function toDateString(ts: number): string {
-  return new Date(ts).toISOString().split('T')[0]
+  return localDateKey(ts)
 }
 
 function buildHeaders(apiKey: string): Record<string, string> {

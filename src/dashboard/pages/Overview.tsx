@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { FlameIcon, CheckCircleIcon, ClockIcon, TrendingUpIcon, ArrowRightIcon } from 'lucide-react'
 import { useStorageData, useSettings } from '../../hooks/useStorage'
-import { calculateStreak } from '../../lib/streak'
+import { streakFromSubmissions } from '../../lib/streak'
 import { getReviewQueue } from '../../lib/spaced-repetition'
 import { Heatmap } from '../../components/Heatmap'
 import { TrendChart } from '../../components/TrendChart'
@@ -30,10 +30,7 @@ export function Overview() {
   
   const upcomingInterviews = (data.interviews || []).filter(i => i.status === 'Upcoming' && i.date >= Date.now() - 86400000).sort((a, b) => a.date - b.date)
 
-  const submissionDates = data.submissions.map(s =>
-    new Date(s.timestamp).toISOString().split('T')[0]
-  )
-  const streakInfo = calculateStreak(submissionDates)
+  const streakInfo = streakFromSubmissions(data.submissions)
   const reviewItems = getReviewQueue(data.problems)
 
   const solved = Object.values(data.problems).filter(

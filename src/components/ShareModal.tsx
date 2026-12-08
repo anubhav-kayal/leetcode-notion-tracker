@@ -2,7 +2,7 @@ import { useRef, useState, useEffect } from 'react'
 import { XIcon, DownloadIcon, FlameIcon, CheckCircleIcon } from 'lucide-react'
 import html2canvas from 'html2canvas'
 import { useStorageData } from '../hooks/useStorage'
-import { calculateStreak } from '../lib/streak'
+import { localDateKey, streakFromSubmissions } from '../lib/streak'
 import type { ProblemRecord } from '../lib/types'
 
 interface ShareModalProps {
@@ -22,10 +22,7 @@ export function ShareModal({ onClose }: ShareModalProps) {
   const medium = solvedProblems.filter(p => p.difficulty === 'Medium').length
   const hard = solvedProblems.filter(p => p.difficulty === 'Hard').length
 
-  const submissionDates = data.submissions.map(s =>
-    new Date(s.timestamp).toISOString().split('T')[0]
-  )
-  const streakInfo = calculateStreak(submissionDates)
+  const streakInfo = streakFromSubmissions(data.submissions)
 
   const topicStats = solvedProblems.reduce((acc, p) => {
     if (!p.topics) return acc
@@ -66,7 +63,7 @@ export function ShareModal({ onClose }: ShareModalProps) {
     if (!imageUrl) return
     const a = document.createElement('a')
     a.href = imageUrl
-    a.download = `leettrack-stats-${new Date().toISOString().split('T')[0]}.png`
+    a.download = `leettrack-stats-${localDateKey()}.png`
     a.click()
   }
 

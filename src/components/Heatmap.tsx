@@ -1,4 +1,5 @@
 import type { Submission } from '../lib/types'
+import { localDateKey } from '../lib/streak'
 
 interface HeatmapProps {
   submissions: Submission[]
@@ -8,7 +9,7 @@ const CELL_SIZE = 13
 const WEEKS_TO_SHOW = 52
 
 function getDateString(d: Date): string {
-  return d.toISOString().split('T')[0]
+  return localDateKey(d)
 }
 
 export function Heatmap({ submissions }: HeatmapProps) {

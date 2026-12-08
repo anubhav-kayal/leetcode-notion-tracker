@@ -1,6 +1,6 @@
 import { FlameIcon, ChartBarIcon, ClockIcon, CogIcon, ArrowRightIcon } from 'lucide-react'
 import { useStorageData, useSettings } from '../hooks/useStorage'
-import { calculateStreak } from '../lib/streak'
+import { streakFromSubmissions } from '../lib/streak'
 import { getReviewQueue } from '../lib/spaced-repetition'
 import { useThemeMode } from '../hooks/useThemeMode'
 import type { ProblemRecord } from '../lib/types'
@@ -30,10 +30,7 @@ export function Popup() {
   const { settings } = useSettings()
   const hasNotionKeys = !!(settings.notionApiKey && settings.notionDatabaseId)
 
-  const submissionDates = data.submissions.map(s =>
-    new Date(s.timestamp).toISOString().split('T')[0]
-  )
-  const streakInfo = calculateStreak(submissionDates)
+  const streakInfo = streakFromSubmissions(data.submissions)
   const reviewItems = getReviewQueue(data.problems)
 
   const solved = Object.values(data.problems).filter(
