@@ -1,68 +1,80 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { ChartBarIcon, ClockIcon, HistoryIcon, SettingsIcon, BuildingIcon, CodeIcon, MoreHorizontalIcon, CalendarIcon } from 'lucide-react'
+import { BookOpenIcon, BuildingIcon, CalendarIcon, HistoryIcon, LayoutGridIcon, RotateCcwIcon, SettingsIcon } from 'lucide-react'
 import { useThemeMode } from '../hooks/useThemeMode'
+import { useSettings, useStorageData } from '../hooks/useStorage'
+import { getReviewQueue } from '../lib/spaced-repetition'
+import { timeAgo } from '../lib/stats'
+import { GUIDE_URL } from '../lib/links'
+import { Logo } from '../components/Logo'
+import { cx } from '../components/cx'
 
 const NAV_ITEMS = [
-  { to: '/', icon: ChartBarIcon, label: 'Overview' },
-  { to: '/history', icon: HistoryIcon, label: 'History' },
-  { to: '/interviews', icon: CalendarIcon, label: 'Interviews' },
+  { to: '/', icon: LayoutGridIcon, label: 'Overview' },
+  { to: '/review', icon: RotateCcwIcon, label: 'Review' },
+  { to: '/history', icon: HistoryIcon, label: 'Problems' },
   { to: '/companies', icon: BuildingIcon, label: 'Companies' },
-  { to: '/review', icon: ClockIcon, label: 'Review' },
+  { to: '/interviews', icon: CalendarIcon, label: 'Interviews' },
   { to: '/settings', icon: SettingsIcon, label: 'Settings' },
 ]
 
+function SyncStatus() {
+  const { data } = useStorageData()
+  const { settings } = useSettings()
+  const notionOn = Boolean(settings.notionApiKey && settings.notionDatabaseId)
+
+  if (!notionOn) return <span>Saved in this browser</span>
+  if (data.syncError) return <span className="text-warn">Notion sync paused</span>
+  if (data.pendingQueue.length) return <span>Syncing {data.pendingQueue.length} to Notion…</span>
+  return <span>Synced to Notion{data.lastSyncedAt ? ` ${timeAgo(data.lastSyncedAt)}` : ''}</span>
+}
+
 export function DashboardLayout() {
   useThemeMode()
+  const { data } = useStorageData()
+  const dueCount = getReviewQueue(data.problems).length
+  const version = chrome.runtime.getManifest?.().version
 
   return (
-    <div className="bg-[var(--surface-base)] min-h-screen grid grid-cols-[208px_1fr]">
-      <nav className="h-screen sticky top-0 flex flex-col bg-[var(--surface-raised)] border-r border-[var(--border-default)]">
-        <div className="px-5 pt-6 pb-5 flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-[var(--accent)] flex items-center justify-center">
-            <CodeIcon size={16} className="text-white" />
-          </div>
-          <span className="text-[15px] font-medium text-[var(--text-primary)]">LeetTrack</span>
+    <div className="bg-paper min-h-screen grid grid-cols-[220px_1fr]">
+      <nav aria-label="Main" className="h-screen sticky top-0 flex flex-col border-r border-rule">
+        <div className="px-5 pt-6 pb-6 flex items-center gap-2.5">
+          <Logo />
+          <span className="text-lead font-semibold text-ink">LeetTrack</span>
         </div>
-        
-        <div className="flex-1 px-3 pt-2">
-          <div className="text-[10px] font-medium tracking-[0.08em] text-[var(--text-tertiary)] px-2 mb-2 uppercase">
-            Navigate
-          </div>
-          <div className="flex flex-col gap-1">
-            {NAV_ITEMS.map(item => (
+
+        <ul className="flex-1 px-3 space-y-0.5">
+          {NAV_ITEMS.map(item => (
+            <li key={item.to}>
               <NavLink
-                key={item.to}
                 to={item.to}
                 end={item.to === '/'}
                 className={({ isActive }) =>
-                  `flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm cursor-pointer transition-all duration-150 ${
-                    isActive
-                      ? 'text-[var(--accent)] bg-[var(--accent-soft)] border-l-2 border-[var(--accent)] -ml-px rounded-l-none'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-input)]'
-                  }`
+                  cx(
+                    'flex items-center gap-3 px-3 py-2 rounded-control text-body transition-colors',
+                    isActive ? 'bg-card text-ink font-medium border border-rule' : 'text-graphite hover:text-ink border border-transparent'
+                  )
                 }
               >
-                <item.icon size={16} className="mr-0.5" />
-                {item.label}
+                <item.icon size={16} strokeWidth={1.75} />
+                <span className="flex-1">{item.label}</span>
+                {item.to === '/review' && dueCount > 0 && (
+                  <span className="text-caption font-medium tabular-nums text-ink bg-highlight/70 rounded px-1.5">{dueCount}</span>
+                )}
               </NavLink>
-            ))}
-          </div>
-        </div>
+            </li>
+          ))}
+        </ul>
 
-        <div className="mt-auto px-4 py-4 border-t border-[var(--border-subtle)] flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium flex items-center justify-center shrink-0">
-            Me
-          </div>
-          <div className="flex flex-col min-w-0 flex-1">
-            <span className="text-xs font-medium text-[var(--text-primary)] truncate">User</span>
-            <span className="text-[11px] text-[var(--text-tertiary)] truncate">Free Plan</span>
-          </div>
-          <button className="text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] shrink-0 transition-colors">
-            <MoreHorizontalIcon size={16} />
-          </button>
+        <div className="px-5 py-4 border-t border-rule text-caption text-pencil space-y-2">
+          <a href={GUIDE_URL} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-graphite hover:text-ink">
+            <BookOpenIcon size={14} /> User guide
+          </a>
+          <div><SyncStatus /></div>
+          {version && <div>Version {version}</div>}
         </div>
       </nav>
-      <main className="px-8 py-7 overflow-y-auto">
+
+      <main className="px-10 py-8 min-w-0">
         <div className="max-w-5xl mx-auto">
           <Outlet />
         </div>
