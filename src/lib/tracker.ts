@@ -102,3 +102,13 @@ export function markSynced(
   data.lastSyncedAt = now
   data.syncError = null
 }
+
+/** Queues every local submission that hasn't reached Notion yet. Returns how many were added. */
+export function enqueueUnsynced(data: StorageData): number {
+  const queued = new Set(data.pendingQueue.map(s => s.id))
+  const toAdd = data.submissions.filter(s => !s.synced && !queued.has(s.id))
+  data.pendingQueue.push(...toAdd.map(s => ({ ...s })))
+  data.pendingQueue.sort((a, b) => a.timestamp - b.timestamp)
+  data.syncError = null
+  return toAdd.length
+}

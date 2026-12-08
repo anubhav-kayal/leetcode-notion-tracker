@@ -2,7 +2,7 @@ import type { Settings, StorageData, Submission, SyncError } from '../lib/types'
 import { NotionAuthError, NotionNotFoundError } from '../lib/types'
 import { findProblemBySlug, syncSubmission, updateCompanies, updateNote } from '../lib/notion'
 import { SECRETS_KEY, mutateData, readData, readSettings } from '../lib/storage'
-import { markSynced, recordSubmission } from '../lib/tracker'
+import { enqueueUnsynced, markSynced, recordSubmission } from '../lib/tracker'
 
 const RETRY_ALARM = 'retry-pending'
 const RETRY_INTERVAL_MINUTES = 3
@@ -10,6 +10,10 @@ const RETRY_INTERVAL_MINUTES = 3
 type IncomingMessage =
   | { type: 'SUBMISSION'; data: Submission }
   | { type: 'TAG_PROBLEM'; data: { slug: string; companies: string[]; notes: string } }
+  | { type: 'SYNC_ALL' }
+
+/** Notion allows ~3 requests/second; each submission takes up to 3. */
+const SYNC_SPACING_MS = 400
 
 function notionEnabled(settings: Settings): boolean {
   return Boolean(settings.notionApiKey && settings.notionDatabaseId)
@@ -64,6 +68,7 @@ async function drainQueue(): Promise<void> {
       // Network call stays outside mutateData so writes are never blocked on Notion.
       const page = await syncSubmission(settings.notionApiKey, settings.notionDatabaseId, pending, problem)
       data = await mutateData(d => { markSynced(d, pending.id, page); return d })
+      await new Promise(resolve => setTimeout(resolve, SYNC_SPACING_MS))
     } catch (err) {
       const syncError = toSyncError(err)
       await mutateData(d => { d.syncError = syncError })
@@ -112,6 +117,14 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
     processSubmission(message.data).catch(console.error)
   } else if (message.type === 'TAG_PROBLEM') {
     handleTagProblem(message.data).catch(console.error)
+  } else if (message.type === 'SYNC_ALL') {
+    mutateData(enqueueUnsynced)
+      .then(queued => {
+        sendResponse({ queued })
+        return syncPending()
+      })
+      .catch(console.error)
+    return true // keep the channel open for the async response
   }
   sendResponse({ received: true })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultData } from '../storage'
-import { markSynced, recordSubmission } from '../tracker'
+import { enqueueUnsynced, markSynced, recordSubmission } from '../tracker'
 import type { Submission, SubmissionResult } from '../types'
 
 let seq = 0
@@ -79,5 +79,17 @@ describe('markSynced', () => {
     expect(data.problems['two-sum'].notionPageUrl).toBe('https://notion.so/p1')
     expect(data.syncError).toBeNull()
     expect(data.lastSyncedAt).toBe(99)
+  })
+})
+
+describe('enqueueUnsynced', () => {
+  it('queues unsynced history once, oldest first', () => {
+    const data = createDefaultData()
+    recordSubmission(data, sub('Accepted', T0 + MIN, 'b'), { queueForSync: false })
+    recordSubmission(data, sub('Accepted', T0, 'a'), { queueForSync: false })
+    data.submissions[0].synced = true
+    expect(enqueueUnsynced(data)).toBe(1)
+    expect(enqueueUnsynced(data)).toBe(0)
+    expect(data.pendingQueue.map(s => s.problemSlug)).toEqual(['a'])
   })
 })
