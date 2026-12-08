@@ -1,93 +1,92 @@
-import { ClockIcon, CheckCircleIcon, XCircleIcon, ExternalLinkIcon } from 'lucide-react'
-import type { ReviewItem } from '../lib/spaced-repetition'
+import { useEffect, useState } from 'react'
+import { ExternalLinkIcon } from 'lucide-react'
+import { calculateSM2, type ReviewItem } from '../lib/spaced-repetition'
+import { Button, DifficultyLabel } from './ui'
 
-interface ReviewCardProps {
-  item: ReviewItem
-  onRate: (slug: string, quality: number) => void
+const RATINGS = [
+  { quality: 0, label: 'Forgot', hint: "Couldn't solve it again", key: '1' },
+  { quality: 3, label: 'Hard', hint: 'Solved with real effort', key: '2' },
+  { quality: 4, label: 'Good', hint: 'Solved after a little thought', key: '3' },
+  { quality: 5, label: 'Easy', hint: 'Knew it immediately', key: '4' },
+] as const
+
+function intervalLabel(days: number): string {
+  if (days <= 1) return 'tomorrow'
+  if (days < 30) return `in ${days} days`
+  const months = Math.round(days / 30)
+  return `in ${months} month${months === 1 ? '' : 's'}`
 }
 
-export function ReviewCard({ item, onRate }: ReviewCardProps) {
+/** One problem to recall. Ratings 1–4 can also be chosen from the keyboard. */
+export function ReviewCard({ item, onRate }: { item: ReviewItem; onRate: (slug: string, quality: number) => void }) {
+  const [showNotes, setShowNotes] = useState(false)
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      const rating = RATINGS.find(r => r.key === e.key)
+      if (rating) onRate(item.slug, rating.quality)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [item.slug, onRate])
+
   return (
-    <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl p-5 hover:shadow-sm transition-all flex flex-col h-full">
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-2">
-            <h3 className="text-sm font-medium text-[var(--text-primary)] truncate">{item.title}</h3>
-            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-              item.difficulty === 'Easy' ? 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success)]/20' :
-              item.difficulty === 'Medium' ? 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning)]/20' :
-              'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger)]/20'
-            }`}>
-              {item.difficulty}
-            </span>
-          </div>
-          
-          <div className="flex items-center gap-3 text-[11px] text-[var(--text-secondary)]">
-            <span className="flex items-center gap-1.5">
-              <ClockIcon size={12} className="text-[var(--text-tertiary)]" />
-              {item.daysSinceLastAttempt}d ago
-            </span>
-            <span className="flex items-center gap-1.5">
-              {item.status === 'Solved' ? (
-                <CheckCircleIcon size={12} className="text-[var(--success)]" />
-              ) : (
-                <XCircleIcon size={12} className="text-[var(--danger)]" />
-              )}
-              {item.status}
-            </span>
-          </div>
-          
+    <article className="rounded-panel border border-rule bg-card">
+      <div className="px-7 pt-7 pb-6">
+        <div className="flex items-center gap-3 text-caption text-graphite">
+          <DifficultyLabel difficulty={item.difficulty} />
+          <span>
+            Last attempted {item.daysSinceLastAttempt === 0 ? 'today' : `${item.daysSinceLastAttempt} days ago`}
+          </span>
+          {item.status === 'Attempted' && <span className="text-bad">Not solved yet</span>}
+        </div>
+        <h2 className="text-display font-semibold text-ink mt-2">{item.title}</h2>
+        <p className="text-body text-graphite mt-2 max-w-prose">
+          Recall the approach before looking at anything. If you can't, solve it again on LeetCode.
+        </p>
+        <div className="flex flex-wrap items-center gap-2 mt-5">
+          <a href={`https://leetcode.com/problems/${item.slug}/`} target="_blank" rel="noreferrer">
+            <Button>
+              Open on LeetCode <ExternalLinkIcon size={14} />
+            </Button>
+          </a>
           {item.notes && (
-            <div className="mt-4 bg-[var(--surface-input)] rounded-lg p-3 border border-[var(--border-subtle)]">
-              <div className="flex gap-2">
-                <span className="text-sm">📝</span>
-                <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap">{item.notes}</p>
-              </div>
-            </div>
+            <Button variant="ghost" onClick={() => setShowNotes(v => !v)} aria-expanded={showNotes}>
+              {showNotes ? 'Hide my notes' : 'Show my notes'}
+            </Button>
           )}
         </div>
-        
-        <a
-          href={`https://leetcode.com/problems/${item.slug}/`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="shrink-0 p-2 rounded-lg bg-[var(--surface-input)] hover:bg-[var(--surface-raised)] border border-[var(--border-default)] transition-colors text-[var(--text-tertiary)] hover:text-[var(--accent)]"
-          title="Open in LeetCode"
-        >
-          <ExternalLinkIcon size={14} />
-        </a>
+        {showNotes && item.notes && (
+          <p className="mt-4 whitespace-pre-wrap rounded-control border-l-4 border-highlight bg-highlight/10 px-4 py-3 text-body text-ink">
+            {item.notes}
+          </p>
+        )}
       </div>
-      
-      <div className="mt-auto pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-        <button
-          onClick={() => onRate(item.slug, 0)}
-          className="flex-1 text-xs text-[var(--danger)] bg-[var(--danger-soft)] hover:bg-[var(--danger)]/20 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-          title="Complete blackout, don't remember"
-        >
-          Forgot (0)
-        </button>
-        <button
-          onClick={() => onRate(item.slug, 2)}
-          className="flex-1 text-xs text-[var(--warning)] bg-[var(--warning-soft)] hover:bg-[var(--warning)]/20 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-          title="Remembered, but took significant effort"
-        >
-          Hard (2)
-        </button>
-        <button
-          onClick={() => onRate(item.slug, 4)}
-          className="flex-1 text-xs text-[var(--accent)] bg-[var(--accent-soft)] hover:bg-[var(--accent)]/20 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-          title="Remembered with slight hesitation"
-        >
-          Good (4)
-        </button>
-        <button
-          onClick={() => onRate(item.slug, 5)}
-          className="flex-1 text-xs text-[var(--success)] bg-[var(--success-soft)] hover:bg-[var(--success)]/20 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer"
-          title="Perfect response, immediately remembered"
-        >
-          Easy (5)
-        </button>
+
+      <div className="border-t border-rule px-7 py-5">
+        <p className="text-caption text-graphite mb-3">How well did you remember it?</p>
+        <div className="grid grid-cols-4 gap-2">
+          {RATINGS.map(r => {
+            const next = calculateSM2(r.quality, item.sm2)
+            return (
+              <button
+                key={r.quality}
+                type="button"
+                onClick={() => onRate(item.slug, r.quality)}
+                className="rounded-control border border-rule-strong px-3 py-2.5 text-left hover:border-pen hover:bg-pen-soft transition-colors cursor-pointer"
+              >
+                <span className="flex items-baseline justify-between">
+                  <span className="text-body font-semibold text-ink">{r.label}</span>
+                  <kbd className="text-caption text-pencil font-sans">{r.key}</kbd>
+                </span>
+                <span className="block text-caption text-graphite mt-0.5">{r.hint}</span>
+                <span className="block text-caption text-pen mt-1">See again {intervalLabel(next.interval)}</span>
+              </button>
+            )
+          })}
+        </div>
       </div>
-    </div>
+    </article>
   )
 }

@@ -1,68 +1,85 @@
-import { useMemo } from 'react'
-import { InboxIcon } from 'lucide-react'
+import { useCallback, useMemo } from 'react'
 import { useStorageData } from '../../hooks/useStorage'
-import { getReviewQueue, calculateSM2 } from '../../lib/spaced-repetition'
+import { useNow } from '../../hooks/useNow'
+import { calculateSM2, getReviewQueue } from '../../lib/spaced-repetition'
 import { ReviewCard } from '../../components/ReviewCard'
+import { DifficultyLabel, EmptyState, PageHeader, Panel, Skeleton } from '../../components/ui'
 
 export function Review() {
-  const { data, updateData } = useStorageData()
+  const { data, loading, updateData } = useStorageData()
+  const now = useNow()
+  const queue = useMemo(() => getReviewQueue(data.problems), [data.problems])
 
-  const reviewItems = useMemo(
-    () => getReviewQueue(data.problems),
-    [data.problems]
+  const nextDue = useMemo(() => {
+    const future = Object.values(data.problems)
+      .map(p => p.sm2?.nextReviewDate)
+      .filter((t): t is number => t != null && t > now)
+    return future.length ? Math.min(...future) : null
+  }, [data.problems, now])
+
+  const rate = useCallback(
+    (slug: string, quality: number) =>
+      updateData(prev => {
+        const p = prev.problems[slug]
+        if (!p) return prev
+        return {
+          ...prev,
+          problems: { ...prev.problems, [slug]: { ...p, sm2: calculateSM2(quality, p.sm2), lastReviewed: Date.now() } },
+        }
+      }),
+    [updateData]
   )
 
-  async function handleRate(slug: string, quality: number) {
-    await updateData(prev => {
-      const p = prev.problems[slug]
-      if (!p) return prev
+  const header = (
+    <PageHeader
+      title="Review"
+      description="Spaced repetition brings each solved problem back just before you'd forget it. Recall it, then rate how it went."
+    />
+  )
 
-      const newSm2 = calculateSM2(quality, p.sm2)
-      
-      return {
-        ...prev,
-        problems: {
-          ...prev.problems,
-          [slug]: {
-            ...p,
-            sm2: newSm2
-          }
-        }
-      }
-    })
+  if (loading) {
+    return (
+      <div>
+        {header}
+        <Skeleton className="h-72 w-full" />
+      </div>
+    )
   }
 
+  if (queue.length === 0) {
+    return (
+      <div>
+        {header}
+        <EmptyState title="Nothing to review right now">
+          {nextDue
+            ? `Your next review is due ${new Date(nextDue).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}.`
+            : 'Solve a problem on LeetCode and it will come back here for review tomorrow.'}
+        </EmptyState>
+      </div>
+    )
+  }
+
+  const [current, ...rest] = queue
+
   return (
-    <div className="pb-10">
-      <div className="flex items-center justify-between mb-8">
-        <h1 className="text-2xl font-medium text-[var(--text-primary)] flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] flex items-center justify-center">
-             <InboxIcon size={16} className="text-[var(--accent)]" />
-          </div>
-          Review Queue
-        </h1>
-      </div>
-
-      <p className="text-sm text-[var(--text-secondary)] mb-6 bg-[var(--surface-card)] p-4 rounded-xl border border-[var(--border-default)] inline-block">
-        {reviewItems.length > 0 ? (
-          <>
-            <strong className="text-slate-900 dark:text-slate-100 font-bold">{reviewItems.length}</strong> problem{reviewItems.length > 1 ? 's' : ''} due for review based on SM-2 spaced repetition.
-          </>
-        ) : (
-          'No problems due for review. Keep up the good work!'
-        )}
+    <div className="pb-10 space-y-5">
+      {header}
+      <p className="text-body text-graphite tabular-nums">
+        <span className="font-semibold text-ink">{queue.length}</span> due. Keys 1 to 4 rate the current problem.
       </p>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {reviewItems.slice(0, 20).map(item => (
-          <ReviewCard key={item.slug} item={item} onRate={handleRate} />
-        ))}
-      </div>
-
-      {reviewItems.length > 20 && (
-        <p className="text-xs text-[var(--text-tertiary)] mt-6 text-center font-medium">
-          +{reviewItems.length - 20} more. Rate items to see more.
-        </p>
+      <ReviewCard key={current.slug} item={current} onRate={rate} />
+      {rest.length > 0 && (
+        <Panel title="Up next" padded={false}>
+          <ul className="divide-y divide-rule border-t border-rule">
+            {rest.slice(0, 10).map(item => (
+              <li key={item.slug} className="flex items-center justify-between px-5 py-2.5 text-body">
+                <span className="text-ink truncate">{item.title}</span>
+                <DifficultyLabel difficulty={item.difficulty} />
+              </li>
+            ))}
+          </ul>
+          {rest.length > 10 && <p className="px-5 py-3 text-caption text-pencil border-t border-rule">and {rest.length - 10} more</p>}
+        </Panel>
       )}
     </div>
   )
