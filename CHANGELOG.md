@@ -4,7 +4,7 @@ All notable changes to LeetTrack. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
-## [1.0.0]
+## [1.0.0] - 2026-12-08
 
 First public release.
 

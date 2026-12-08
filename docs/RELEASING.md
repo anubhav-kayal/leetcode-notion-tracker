@@ -61,11 +61,8 @@ Submit for review. First reviews usually take from a few days to a couple of wee
 
 1. Copy the store URL (`https://chromewebstore.google.com/detail/<id>`).
 2. Put it in `docs/_config.yml` (`store_url`) and in the README's Install section, and commit.
-3. Tag the first version so GitHub has a matching release:
-   ```bash
-   git tag -a v1.0.0 -m "LeetTrack v1.0.0"
-   git push --follow-tags
-   ```
+
+(v1.0.0 is already tagged and on GitHub Releases; the store upload of that version is the manual one above.)
 
 ### 6. Let CI publish updates
 
