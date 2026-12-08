@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "preview:ui": "node scripts/preview/server.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

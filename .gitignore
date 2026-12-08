@@ -28,3 +28,4 @@ dist-ssr
 
 # Release artifacts
 release/
+.playwright-mcp/
