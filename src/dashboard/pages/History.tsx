@@ -64,6 +64,17 @@ export function History() {
       <PageHeader
         title="Problems"
         description={`${total} problem${total === 1 ? '' : 's'} you've attempted. Click a row to see every attempt and edit your notes.`}
+        actions={
+          total > 0 && (
+          <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as Sort)} className={inputClass}>
+            <option value="recent">Recently attempted</option>
+            <option value="oldest">Least recently attempted</option>
+            <option value="hardest">Hardest first</option>
+            <option value="attempts">Most attempts</option>
+            <option value="title">Title A–Z</option>
+          </select>
+          )
+        }
       />
 
       {loading ? (
@@ -93,13 +104,6 @@ export function History() {
             <select aria-label="Topic" value={topic} onChange={e => setTopic(e.target.value)} className={inputClass}>
               <option value="">All topics</option>
               {allTopics.map(t => <option key={t}>{t}</option>)}
-            </select>
-            <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as Sort)} className={inputClass}>
-              <option value="recent">Recently attempted</option>
-              <option value="oldest">Least recently attempted</option>
-              <option value="hardest">Hardest first</option>
-              <option value="attempts">Most attempts</option>
-              <option value="title">Title A–Z</option>
             </select>
           </div>
 
