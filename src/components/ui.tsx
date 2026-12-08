@@ -109,3 +109,32 @@ export function Meter({ value, tone = 'pen', label }: { value: number; tone?: 'p
     </div>
   )
 }
+
+/** A small segmented control for mutually exclusive filters. */
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T
+  options: ReadonlyArray<{ value: T; label: string }>
+  onChange: (v: T) => void
+  label: string
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-control border border-rule-strong bg-card p-0.5">
+      {options.map(o => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cx(
+            'px-3 py-1 text-caption rounded-[4px] cursor-pointer transition-colors',
+            value === o.value ? 'bg-ink text-paper font-medium' : 'text-graphite hover:text-ink'
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
