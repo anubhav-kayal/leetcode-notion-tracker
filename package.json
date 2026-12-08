@@ -1,7 +1,7 @@
 {
-  "name": "leetcode-notion-tracker",
+  "name": "leettrack",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",
-    "preview:ui": "node scripts/preview/server.mjs"
+    "preview:ui": "node scripts/preview/server.mjs",
+    "zip": "npm run build && node scripts/zip.mjs",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

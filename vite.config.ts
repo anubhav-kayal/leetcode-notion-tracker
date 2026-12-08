@@ -1,19 +1,21 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { crx } from '@crxjs/vite-plugin'
+import pkg from './package.json' with { type: 'json' }
 
+// package.json is the single source of the version (see scripts/release.mjs).
 const manifest = {
   manifest_version: 3,
-  name: 'LeetTrack — Auto-log to Notion',
-  version: '1.0.0',
+  name: 'LeetTrack — LeetCode Progress Tracker & Spaced Repetition',
+  short_name: 'LeetTrack',
+  version: pkg.version,
   description:
-    'Automatically logs your LeetCode submissions to Notion with deduplication, streaks, and spaced repetition.',
-  permissions: ['storage', 'alarms', 'notifications', 'scripting', 'tabs'],
-  host_permissions: [
-    'https://leetcode.com/*',
-    'https://api.notion.com/*',
-    'https://api.anthropic.com/*',
-  ],
+    'Logs every LeetCode submission, keeps your daily streak and schedules reviews. Private by default; optional Notion sync.',
+  homepage_url: 'https://anubhav-kayal.github.io/leetcode-notion-tracker/',
+  // Content scripts are granted leetcode.com via their matches. Anthropic's API
+  // allows browser CORS, so only Notion (no CORS) needs a host permission.
+  permissions: ['storage', 'alarms'],
+  host_permissions: ['https://api.notion.com/*'],
   background: {
     service_worker: 'src/background/service-worker.ts',
     type: 'module',
