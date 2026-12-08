@@ -10,6 +10,20 @@ export interface StreakInfo {
   totalActiveDays: number
 }
 
+/** YYYY-MM-DD in the user's local timezone (not UTC). */
+export function localDateKey(ts: number | Date = Date.now()): string {
+  const d = new Date(ts)
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${mm}-${dd}`
+}
+
+/** Shifts a YYYY-MM-DD key by whole days, DST-safe. */
+export function addDays(dateKey: string, days: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  return localDateKey(new Date(y, m - 1, d + days))
+}
+
 export function getStreakHistory(submissions: Submission[]): string[] {
   const dates = submissions.map(s =>
     new Date(s.timestamp).toISOString().split('T')[0]
@@ -27,20 +41,12 @@ export function getDailyCounts(submissions: Submission[]): Record<string, number
 }
 
 export function updateStreak(data: StorageData, submissionDate: string): StorageData {
-  const today = submissionDate
-  const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0]
+  const last = data.lastSubmissionDate
+  // Same day, or an older submission arriving late: streak is unchanged.
+  if (last && submissionDate <= last) return data
 
-  if (data.lastSubmissionDate === today) {
-    return data
-  }
-
-  if (data.lastSubmissionDate === yesterday) {
-    data.streak += 1
-  } else if (data.lastSubmissionDate !== today) {
-    data.streak = 1
-  }
-
-  data.lastSubmissionDate = today
+  data.streak = last === addDays(submissionDate, -1) ? data.streak + 1 : 1
+  data.lastSubmissionDate = submissionDate
   return data
 }
 
