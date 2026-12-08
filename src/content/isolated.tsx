@@ -1,10 +1,13 @@
 import { createRoot } from 'react-dom/client'
 import { FloatingWidget } from './FloatingWidget'
 import styles from '../styles/globals.css?inline'
-
-console.log('LeetTrack: isolated content script injected at', document.readyState)
+import type { Difficulty, Submission, SubmissionResult } from '../lib/types'
+import { verdictFromText } from './verdict'
 
 const pageLoadTime = Date.now()
+/** Fallback: if the verdict response is never observed, read it from the page. */
+const DOM_FALLBACK_DELAY_MS = 20_000
+const fallbackTimers = new Map<string, number>()
 const sentIds = new Set<string>()
 
 function injectWidget(slug: string) {
@@ -36,30 +39,8 @@ function injectWidget(slug: string) {
   setTimeout(close, 30000)
 }
 
-function generateDedupId(problemSlug: string, timestamp: number): string {
-  const rounded = Math.round(timestamp / 5000) * 5000
-  return `${problemSlug}-${rounded}`
-}
-
-function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-    const r = (Math.random() * 16) | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
-
-type SubmissionResult =
-  | 'Accepted'
-  | 'Wrong Answer'
-  | 'Time Limit Exceeded'
-  | 'Memory Limit Exceeded'
-  | 'Runtime Error'
-  | 'Compile Error'
-
-type Difficulty = 'Easy' | 'Medium' | 'Hard'
-
 interface ParsedSubmission {
+  submissionId: string
   result: SubmissionResult
   language: string
   runtime: string
@@ -132,115 +113,63 @@ function scrapeProblemInfo(): ScrapedProblem | null {
   }
 }
 
-function buildAndSendSubmission(parsed: ParsedSubmission, problem: ScrapedProblem): void {
+function sendSubmission(parsed: ParsedSubmission): void {
+  if (sentIds.has(parsed.submissionId)) return
+  sentIds.add(parsed.submissionId)
+  window.clearTimeout(fallbackTimers.get(parsed.submissionId))
+  fallbackTimers.delete(parsed.submissionId)
+
+  const problem = scrapeProblemInfo()
+  if (!problem) return
+
   const ts = Date.now()
-  const dedupId = generateDedupId(problem.slug, ts)
+  const submission: Submission = {
+    id: `lc-${parsed.submissionId}`,
+    problemSlug: problem.slug,
+    problemTitle: problem.title,
+    difficulty: problem.difficulty,
+    result: parsed.result,
+    language: parsed.language,
+    code: parsed.code,
+    runtime: parsed.runtime,
+    memory: parsed.memory,
+    timestamp: ts,
+    timeSeconds: Math.round((ts - pageLoadTime) / 1000),
+    leetcodeUrl: `https://leetcode.com/problems/${problem.slug}/`,
+    topics: problem.topics,
+    synced: false,
+  }
 
-  if (sentIds.has(dedupId)) return
-  sentIds.add(dedupId)
-
-  console.log('LeetTrack: sending SUBMISSION message', { problem: problem.slug, result: parsed.result })
   try {
-    chrome.runtime.sendMessage({
-      type: 'SUBMISSION',
-      data: {
-        id: generateUUID(),
-        problemSlug: problem.slug,
-        problemTitle: problem.title,
-        difficulty: problem.difficulty,
-        result: parsed.result,
-        language: parsed.language,
-        code: parsed.code,
-        runtime: parsed.runtime,
-        memory: parsed.memory,
-        timestamp: ts,
-        timeSeconds: Math.round((ts - pageLoadTime) / 1000),
-        leetcodeUrl: `https://leetcode.com/problems/${problem.slug}/`,
-        topics: problem.topics,
-        synced: false,
-      },
-    }).catch((err) => {
+    chrome.runtime.sendMessage({ type: 'SUBMISSION', data: submission }).catch(err => {
       console.error('LeetTrack: sendMessage failed', err)
     })
   } catch (err) {
-    console.error('LeetTrack: Extension context invalidated. Please refresh the page.', err)
+    // Happens after the extension is updated/reloaded while this tab stays open.
+    console.warn('LeetTrack: extension was updated — refresh this page to keep tracking.', err)
+    return
   }
 
-  // Show the tagging widget
   injectWidget(problem.slug)
 }
 
-// Listen for messages from the MAIN world script (fetch interceptor)
-window.addEventListener('message', (event) => {
-  if (event.data?.type === 'LEETTRACK_FETCH_SUBMISSION') {
-    const parsed = event.data.data as ParsedSubmission
-    const problem = scrapeProblemInfo()
-    if (problem) buildAndSendSubmission(parsed, problem)
-  }
-})
-
-let lastMutationSent = 0
-const observer = new MutationObserver(() => {
-  const resultTexts = ['Accepted', 'Wrong Answer', 'Time Limit Exceeded']
-  const elements = Array.from(document.querySelectorAll('[class*="result"], [class*="submission"]'))
-
-  for (const el of elements) {
-    const text = el.textContent?.trim() || ''
-    if (resultTexts.some(r => text.includes(r))) {
-      const now = Date.now()
-      if (now - lastMutationSent < 5000) return
-      lastMutationSent = now
-
-      setTimeout(() => {
-        const problem = scrapeProblemInfo()
-        if (!problem) return
-
-        const dedupId = generateDedupId(problem.slug, now)
-        if (sentIds.has(dedupId)) return
-        sentIds.add(dedupId)
-
-        console.log('LeetTrack: MutationObserver triggered, sending SUBMISSION', { problem: problem.slug })
-        try {
-          chrome.runtime.sendMessage({
-            type: 'SUBMISSION',
-            data: {
-              id: generateUUID(),
-              problemSlug: problem.slug,
-              problemTitle: problem.title,
-              difficulty: problem.difficulty,
-              result: 'Accepted' as SubmissionResult,
-              language: '',
-              code: '',
-              runtime: '',
-              memory: '',
-              timestamp: now,
-              timeSeconds: Math.round((now - pageLoadTime) / 1000),
-              leetcodeUrl: `https://leetcode.com/problems/${problem.slug}/`,
-              topics: problem.topics,
-              synced: false,
-            },
-          }).catch((err) => {
-            console.error('LeetTrack: MutationObserver sendMessage failed', err)
-          })
-        } catch (err) {
-          console.error('LeetTrack: Extension context invalidated. Please refresh the page.', err)
-        }
-
-        // Show the tagging widget
-        injectWidget(problem.slug)
-      }, 2000)
-      break
-    }
-  }
-})
-
-function startObserver() {
-  if (document.body) {
-    console.log('LeetTrack: starting MutationObserver')
-    observer.observe(document.body, { childList: true, subtree: true })
-  } else {
-    requestAnimationFrame(startObserver)
-  }
+function readVerdictFromPage(): SubmissionResult | null {
+  const el = document.querySelector('[data-e2e-locator="submission-result"]')
+  return verdictFromText(el?.textContent)
 }
 
-startObserver()
+window.addEventListener('message', event => {
+  if (event.source !== window || event.data?.source !== 'leettrack') return
+  const { type, data } = event.data as { type: string; data: Record<string, string> }
+
+  if (type === 'LEETTRACK_FETCH_SUBMISSION') {
+    sendSubmission(data as unknown as ParsedSubmission)
+  } else if (type === 'LEETTRACK_SUBMIT_STARTED') {
+    const id = data.submissionId
+    const timer = window.setTimeout(() => {
+      const result = readVerdictFromPage()
+      if (result) sendSubmission({ submissionId: id, result, language: '', runtime: '', memory: '', code: '' })
+    }, DOM_FALLBACK_DELAY_MS)
+    fallbackTimers.set(id, timer)
+  }
+})
