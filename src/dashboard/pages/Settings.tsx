@@ -102,8 +102,8 @@ export function Settings() {
           label="Anthropic API key"
           hint={
             <>
-              Adds a weekly review and practice suggestions to the Overview. Only stats such as counts, topics and
-              difficulties are sent, never your code or notes.{' '}
+              Adds a weekly review and practice suggestions to the Overview. Only your stats (counts, topics,
+              difficulties and recent problem titles) are sent, never your code or notes.{' '}
               <a href={PRIVACY_URL} target="_blank" rel="noreferrer" className="text-pen hover:underline">Privacy details</a>
             </>
           }
