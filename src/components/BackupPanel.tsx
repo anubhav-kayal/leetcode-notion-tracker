@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
-import { ArchiveIcon, DownloadIcon, UploadIcon } from 'lucide-react'
+import { DownloadIcon, UploadIcon } from 'lucide-react'
 import { BackupFormatError, createBackup, mergeData, parseBackup, problemsToCsv } from '../lib/backup'
 import { localDateKey } from '../lib/streak'
 import type { StorageData } from '../lib/types'
+import { Panel } from './ui'
 
 interface BackupPanelProps {
   data: StorageData
@@ -18,9 +19,9 @@ function download(filename: string, contents: string, type: string) {
   URL.revokeObjectURL(url)
 }
 
-const rowClass = 'px-5 py-4 flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] last:border-0'
+const rowClass = 'flex flex-wrap items-center justify-between gap-4 py-3 first:pt-0 last:pb-0 border-b border-rule last:border-0'
 const buttonClass =
-  'flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] border border-[var(--border-default)] rounded-lg px-3 py-1.5 hover:bg-[var(--surface-input)] transition-colors cursor-pointer'
+  'inline-flex items-center gap-1.5 rounded-control border border-rule-strong bg-card px-3 py-1 text-caption font-medium text-ink hover:bg-well disabled:opacity-50 cursor-pointer'
 
 export function BackupPanel({ data, updateData }: BackupPanelProps) {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -43,16 +44,11 @@ export function BackupPanel({ data, updateData }: BackupPanelProps) {
   const problemCount = Object.keys(data.problems).length
 
   return (
-    <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl mb-4">
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-3">
-        <ArchiveIcon size={18} className="text-[var(--text-tertiary)]" />
-        <h2 className="text-sm font-medium text-[var(--text-primary)]">Backup & Export</h2>
-      </div>
-
+    <Panel title="Backup and export">
       <div className={rowClass}>
         <div>
-          <div className="text-sm text-[var(--text-primary)]">Download backup</div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5">
+          <div className="text-body text-ink">Download backup</div>
+          <div className="text-caption text-graphite mt-0.5">
             Everything LeetTrack has stored, as a JSON file. API keys are not included.
           </div>
         </div>
@@ -66,8 +62,8 @@ export function BackupPanel({ data, updateData }: BackupPanelProps) {
 
       <div className={rowClass}>
         <div>
-          <div className="text-sm text-[var(--text-primary)]">Export problems</div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5">
+          <div className="text-body text-ink">Export problems</div>
+          <div className="text-caption text-graphite mt-0.5">
             {problemCount} problems as CSV, for Excel or Google Sheets
           </div>
         </div>
@@ -82,12 +78,12 @@ export function BackupPanel({ data, updateData }: BackupPanelProps) {
 
       <div className={rowClass}>
         <div>
-          <div className="text-sm text-[var(--text-primary)]">Restore from backup</div>
-          <div className="text-xs text-[var(--text-tertiary)] mt-0.5">
+          <div className="text-body text-ink">Restore from backup</div>
+          <div className="text-caption text-graphite mt-0.5">
             Merges a LeetTrack backup into your current data. Nothing is deleted.
           </div>
           {status && (
-            <div role="status" className={`text-xs mt-2 ${status.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>
+            <div role="status" className={`text-caption mt-2 ${status.ok ? 'text-ok' : 'text-bad'}`}>
               {status.text}
             </div>
           )}
@@ -107,6 +103,6 @@ export function BackupPanel({ data, updateData }: BackupPanelProps) {
           }}
         />
       </div>
-    </div>
+    </Panel>
   )
 }
