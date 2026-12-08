@@ -69,7 +69,7 @@ function buildHeaders(apiKey: string): Record<string, string> {
   }
 }
 
-async function notionFetch(
+export async function notionFetch(
   url: string,
   apiKey: string,
   body?: Record<string, unknown>,
