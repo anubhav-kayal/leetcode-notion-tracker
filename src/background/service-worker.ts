@@ -1,7 +1,8 @@
 import type { Settings, StorageData, Submission, SyncError } from '../lib/types'
 import { NotionAuthError, NotionNotFoundError } from '../lib/types'
 import { findProblemBySlug, syncSubmission, updateCompanies, updateNote } from '../lib/notion'
-import { SECRETS_KEY, mutateData, readData, readSettings } from '../lib/storage'
+import { DATA_KEY, SECRETS_KEY, mutateData, readData, readSettings } from '../lib/storage'
+import { getReviewQueue } from '../lib/spaced-repetition'
 import { enqueueUnsynced, markSynced, recordSubmission } from '../lib/tracker'
 
 const RETRY_ALARM = 'retry-pending'
@@ -129,22 +130,46 @@ chrome.runtime.onMessage.addListener((message: IncomingMessage, _sender, sendRes
   sendResponse({ received: true })
 })
 
-chrome.runtime.onInstalled.addListener(details => {
+// ---- Review badge: shows how many problems are due on the toolbar icon ----
+
+const BADGE_ALARM = 'leettrack-badge'
+
+async function updateBadge(): Promise<void> {
+  const due = getReviewQueue((await readData()).problems).length
+  await chrome.action.setBadgeBackgroundColor({ color: '#2f5bea' })
+  await chrome.action.setBadgeText({ text: due > 0 ? String(Math.min(due, 99)) : '' })
+}
+
+function openDashboard(route = '') {
+  chrome.tabs.create({ url: chrome.runtime.getURL(`src/dashboard/index.html${route ? `#/${route}` : ''}`) })
+}
+
+function onWake() {
   syncPending().catch(console.error)
-  if (details.reason === 'install') {
-    chrome.runtime.openOptionsPage()
-  }
+  updateBadge().catch(console.error)
+  // Reviews become due as time passes, not only when data changes.
+  chrome.alarms.create(BADGE_ALARM, { periodInMinutes: 60 })
+}
+
+chrome.runtime.onInstalled.addListener(details => {
+  onWake()
+  if (details.reason === 'install') openDashboard('welcome')
 })
 
-chrome.runtime.onStartup.addListener(() => {
-  syncPending().catch(console.error)
-})
+chrome.runtime.onStartup.addListener(onWake)
 
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === RETRY_ALARM) syncPending().catch(console.error)
+  if (alarm.name === BADGE_ALARM) updateBadge().catch(console.error)
 })
 
-// Settings saved in the dashboard (e.g. Notion just connected) → try syncing now.
 chrome.storage.local.onChanged.addListener(changes => {
+  // Settings saved in the dashboard (e.g. Notion just connected): try syncing now.
   if (changes[SECRETS_KEY]) syncPending().catch(console.error)
+  if (changes[DATA_KEY]) updateBadge().catch(console.error)
+})
+
+// Alt+Shift+L (see manifest "commands")
+chrome.commands.onCommand.addListener(command => {
+  if (command === 'open-dashboard') openDashboard()
 })

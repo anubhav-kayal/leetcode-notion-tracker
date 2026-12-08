@@ -31,6 +31,12 @@ const manifest = {
       world: 'MAIN',
     },
   ],
+  commands: {
+    'open-dashboard': {
+      suggested_key: { default: 'Alt+Shift+L' },
+      description: 'Open the LeetTrack dashboard',
+    },
+  },
   options_ui: {
     page: 'src/dashboard/index.html',
     open_in_tab: true,
