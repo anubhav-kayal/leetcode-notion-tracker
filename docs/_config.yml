@@ -1,0 +1,14 @@
+title: LeetTrack
+description: Track your LeetCode practice, keep a streak, and review problems before you forget them.
+baseurl: /leetcode-notion-tracker
+url: https://anubhav-kayal.github.io
+markdown: kramdown
+kramdown:
+  auto_ids: true
+exclude:
+  - RELEASING.md
+  - QA.md
+
+# Set this to the Chrome Web Store listing URL once it is published.
+store_url: ""
+releases_url: https://github.com/anubhav-kayal/leetcode-notion-tracker/releases/latest
