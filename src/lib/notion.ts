@@ -61,6 +61,43 @@ function toDateString(ts: number): string {
   return localDateKey(ts)
 }
 
+/** Notion caps each rich_text item at 2000 chars and 100 items per array. */
+const RICH_TEXT_LIMIT = 2000
+const RICH_TEXT_MAX_ITEMS = 100
+
+export function richText(content: string): NotionText[] {
+  const text = content || ' '
+  const chunks: NotionText[] = []
+  for (let i = 0; i < text.length && chunks.length < RICH_TEXT_MAX_ITEMS; i += RICH_TEXT_LIMIT) {
+    chunks.push({ type: 'text', text: { content: text.slice(i, i + RICH_TEXT_LIMIT) } })
+  }
+  return chunks
+}
+
+const RESULT_ICON: Record<string, string> = { Accepted: '✅' }
+
+function attemptBlocks(submission: Submission): Array<Record<string, unknown>> {
+  const meta = [submission.result, submission.language, submission.runtime, submission.memory, toDateString(submission.timestamp)]
+    .filter(Boolean)
+    .join(' · ')
+  return [
+    {
+      object: 'block',
+      type: 'heading_3',
+      heading_3: { rich_text: richText(`${RESULT_ICON[submission.result] ?? '❌'} ${meta}`) },
+    },
+    {
+      object: 'block',
+      type: 'code',
+      code: { language: toNotionLanguage(submission.language), rich_text: richText(submission.code) },
+    },
+  ]
+}
+
+function isMissingPropertyError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes('is not a property that exists')
+}
+
 function buildHeaders(apiKey: string): Record<string, string> {
   return {
     Authorization: `Bearer ${apiKey}`,
@@ -160,9 +197,7 @@ export async function createProblemPage(
   submission: Submission,
   existingProblem?: ProblemRecord
 ): Promise<{ pageId: string; pageUrl: string }> {
-  const notionLanguage = toNotionLanguage(submission.language)
-
-  const properties = buildProperties(
+  const properties: Partial<NotionProperties> = buildProperties(
     submission,
     existingProblem?.attemptCount ?? 1,
     existingProblem?.companies,
@@ -173,33 +208,22 @@ export async function createProblemPage(
   const payload = {
     parent: { database_id: databaseId },
     properties,
-    children: [
-      {
-        object: 'block',
-        type: 'code',
-        code: {
-          language: notionLanguage,
-          rich_text: [{ type: 'text', text: { content: submission.code || ' ' } }],
-        },
-      },
-    ],
+    children: attemptBlocks(submission),
   }
 
   let res: Response
   try {
     res = await notionFetch('https://api.notion.com/v1/pages', apiKey, payload)
-  } catch (err: any) {
-    if (err.message?.includes('is not a property that exists')) {
-      delete payload.properties.Topics
-      delete payload.properties.Companies
-      delete payload.properties['Time to Solve']
-      res = await notionFetch('https://api.notion.com/v1/pages', apiKey, payload)
-    } else {
-      throw err
-    }
+  } catch (err) {
+    if (!isMissingPropertyError(err)) throw err
+    // Older/hand-made databases may lack the optional columns.
+    delete properties.Topics
+    delete properties.Companies
+    delete properties['Time to Solve']
+    res = await notionFetch('https://api.notion.com/v1/pages', apiKey, payload)
   }
 
-  const body = await res.json()
+  const body = (await res.json()) as { id: string; url?: string }
   return { pageId: body.id, pageUrl: body.url ?? '' }
 }
 
@@ -210,50 +234,33 @@ export async function updateProblemPage(
   currentProperties: NotionProperties,
   attemptCount: number
 ): Promise<void> {
-  const notionLanguage = toNotionLanguage(submission.language)
-  const isAccepted = submission.result === 'Accepted'
-  const wasSolved = currentProperties.Status.select?.name === 'Solved'
-  const newStatus = isAccepted && !wasSolved ? 'Solved' : (currentProperties.Status.select?.name ?? 'Attempted')
+  const wasSolved = currentProperties.Status?.select?.name === 'Solved'
+  const newStatus = submission.result === 'Accepted' || wasSolved ? 'Solved' : 'Attempted'
 
-  const patchPayload: Record<string, any> = {
-    properties: {
-      Status: { select: { name: newStatus } },
-      'Attempt Count': { number: attemptCount },
-      'Last Attempted': { date: { start: toDateString(submission.timestamp) } },
-      ...(submission.topics && submission.topics.length > 0 ? { Topics: { multi_select: submission.topics.map(t => ({ name: t })) } } : {})
-    },
+  const properties: Record<string, unknown> = {
+    Status: { select: { name: newStatus } },
+    'Attempt Count': { number: attemptCount },
+    'Last Attempted': { date: { start: toDateString(submission.timestamp) } },
+  }
+  if (submission.topics?.length) {
+    properties.Topics = { multi_select: submission.topics.map(t => ({ name: t })) }
   }
 
+  const pageUrl = `https://api.notion.com/v1/pages/${pageId}`
   try {
-    await notionFetch(`https://api.notion.com/v1/pages/${pageId}`, apiKey, patchPayload, 'PATCH')
-  } catch (err: any) {
-    if (err.message?.includes('is not a property that exists')) {
-      delete patchPayload.properties.Topics
-      await notionFetch(`https://api.notion.com/v1/pages/${pageId}`, apiKey, patchPayload, 'PATCH')
-    } else {
-      throw err
-    }
+    await notionFetch(pageUrl, apiKey, { properties }, 'PATCH')
+  } catch (err) {
+    if (!isMissingPropertyError(err)) throw err
+    delete properties.Topics
+    await notionFetch(pageUrl, apiKey, { properties }, 'PATCH')
   }
 
-  const childrenRes = await notionFetch(
+  await notionFetch(
     `https://api.notion.com/v1/blocks/${pageId}/children`,
     apiKey,
-    {
-      children: [
-        {
-          object: 'block',
-          type: 'code',
-          code: {
-            language: notionLanguage,
-            rich_text: [{ type: 'text', text: { content: submission.code || ' ' } }],
-          },
-        },
-      ],
-    },
+    { children: attemptBlocks(submission) },
     'PATCH'
   )
-
-  await childrenRes.json()
 }
 
 /**
@@ -274,70 +281,58 @@ export async function syncSubmission(
   return createProblemPage(apiKey, databaseId, submission, problem)
 }
 
-export async function updateNote(
-  apiKey: string,
-  pageId: string,
-  text: string
-): Promise<void> {
-  const childrenRes = await notionFetch(
-    `https://api.notion.com/v1/blocks/${pageId}/children?page_size=100`,
-    apiKey,
-    undefined,
-    'GET'
-  )
-  const childrenData = await childrenRes.json()
-  const blocks: any[] = childrenData.results ?? []
+interface NotionBlock {
+  id: string
+  type: string
+  callout?: { icon?: { type?: string; emoji?: string } }
+}
 
-  const noteBlock = blocks.find(b => 
-    b.type === 'callout' && 
-    b.callout?.icon?.type === 'emoji' && 
-    b.callout?.icon?.emoji === '📝'
-  )
+const NOTE_EMOJI = '📝'
 
-  if (noteBlock) {
-    await notionFetch(
-      `https://api.notion.com/v1/blocks/${noteBlock.id}`,
-      apiKey,
-      {
-        callout: {
-          rich_text: [{ type: 'text', text: { content: text } }]
-        }
-      },
-      'PATCH'
+async function findNoteBlock(apiKey: string, pageId: string): Promise<NotionBlock | null> {
+  let cursor: string | null = null
+  // Pages gain two blocks per attempt; cap at 1000 blocks to bound requests.
+  for (let i = 0; i < 10; i++) {
+    const qs: string = `page_size=100${cursor ? `&start_cursor=${cursor}` : ''}`
+    const res = await notionFetch(`https://api.notion.com/v1/blocks/${pageId}/children?${qs}`, apiKey, undefined, 'GET')
+    const body = (await res.json()) as { results?: NotionBlock[]; has_more?: boolean; next_cursor?: string | null }
+    const note = body.results?.find(
+      b => b.type === 'callout' && b.callout?.icon?.type === 'emoji' && b.callout.icon.emoji === NOTE_EMOJI
     )
-  } else {
-    // Append to top (after is omitted, it appends to bottom, wait. Notion API doesn't let you prepend easily.
-    // Actually, "after" can be the pageId or we just append to bottom.
-    // "positioned at the very top of the page (before any submission blocks) using the after parameter"
-    // Wait, the children API allows `after: block_id`. To put at top, there is no `before`.
-    // Wait, if we want it at the top, we just append it. Notion append children doesn't support "prepend".
-    // Ah, `after` param can be another block id. Since we don't know the first block id, we can't prepend.
-    // Wait, if we just fetched children, we DO know the first block ID!
-    if (blocks.length > 0) {
-      // Actually we want it BEFORE the first block. We can't do before.
-      // So if we have a top block, we can't easily put it first unless we recreate.
-      // Wait, we can just append to bottom. The prompt says "positioned at the very top of the page using the after parameter". 
-      // Notion API doesn't support "before". I will just append it. Or wait, if there are blocks, we can't easily prepend. Let's just append.
-    }
-
-    await notionFetch(
-      `https://api.notion.com/v1/blocks/${pageId}/children`,
-      apiKey,
-      {
-        children: [
-          {
-            object: 'block',
-            type: 'callout',
-            callout: {
-              rich_text: [{ type: 'text', text: { content: text } }],
-              icon: { type: 'emoji', emoji: '📝' }
-            }
-          }
-        ]
-      },
-      'PATCH'
-    )
+    if (note) return note
+    if (!body.has_more || !body.next_cursor) return null
+    cursor = body.next_cursor
   }
+  return null
+}
+
+/** Creates or updates the single 📝 notes callout on a problem page. */
+export async function updateNote(apiKey: string, pageId: string, text: string): Promise<void> {
+  const existing = await findNoteBlock(apiKey, pageId)
+  if (existing) {
+    await notionFetch(
+      `https://api.notion.com/v1/blocks/${existing.id}`,
+      apiKey,
+      { callout: { rich_text: richText(text) } },
+      'PATCH'
+    )
+    return
+  }
+  // The API can only append, so a new note lands after existing attempts.
+  await notionFetch(
+    `https://api.notion.com/v1/blocks/${pageId}/children`,
+    apiKey,
+    {
+      children: [
+        {
+          object: 'block',
+          type: 'callout',
+          callout: { rich_text: richText(text), icon: { type: 'emoji', emoji: NOTE_EMOJI } },
+        },
+      ],
+    },
+    'PATCH'
+  )
 }
 
 export async function updateCompanies(apiKey: string, pageId: string, companies: string[]): Promise<void> {
