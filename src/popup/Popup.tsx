@@ -1,5 +1,5 @@
 import { FlameIcon, ChartBarIcon, ClockIcon, CogIcon, ArrowRightIcon } from 'lucide-react'
-import { useStorageData, useSettings } from '../hooks/useStorage'
+import { useStorageData } from '../hooks/useStorage'
 import { streakFromSubmissions } from '../lib/streak'
 import { getReviewQueue } from '../lib/spaced-repetition'
 import { useThemeMode } from '../hooks/useThemeMode'
@@ -27,8 +27,6 @@ function timeAgo(timestamp: number) {
 export function Popup() {
   useThemeMode()
   const { data } = useStorageData()
-  const { settings } = useSettings()
-  const hasNotionKeys = !!(settings.notionApiKey && settings.notionDatabaseId)
 
   const streakInfo = streakFromSubmissions(data.submissions)
   const reviewItems = getReviewQueue(data.problems)
@@ -56,11 +54,11 @@ export function Popup() {
       </div>
 
       <div className="flex-1 flex flex-col px-4 py-4 overflow-y-auto custom-scrollbar">
-        {!hasNotionKeys && (
+        {data.syncError && (
           <div className="bg-[var(--warning-soft)] border border-[var(--warning)]/20 rounded-xl p-3 mb-4 flex items-center justify-between cursor-pointer hover:bg-[var(--warning)]/10 transition-colors" onClick={openOptions}>
             <div>
-              <p className="text-xs font-medium text-[var(--warning)] mb-0.5">Notion disconnected</p>
-              <p className="text-[10px] text-[var(--warning)]/70">Connect database to track</p>
+              <p className="text-xs font-medium text-[var(--warning)] mb-0.5">Notion sync paused</p>
+              <p className="text-[10px] text-[var(--warning)]/70">Your progress is saved. Open Settings to fix sync.</p>
             </div>
             <ArrowRightIcon size={14} className="text-[var(--warning)]" />
           </div>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { FlameIcon, CheckCircleIcon, ClockIcon, TrendingUpIcon, ArrowRightIcon } from 'lucide-react'
-import { useStorageData, useSettings } from '../../hooks/useStorage'
+import { useStorageData } from '../../hooks/useStorage'
 import { streakFromSubmissions } from '../../lib/streak'
 import { getReviewQueue } from '../../lib/spaced-repetition'
 import { Heatmap } from '../../components/Heatmap'
@@ -23,10 +23,8 @@ function timeAgo(timestamp: number) {
 
 export function Overview() {
   const { data } = useStorageData()
-  const { settings } = useSettings()
   const navigate = useNavigate()
   const [currentInterviewIdx, setCurrentInterviewIdx] = useState(0)
-  const hasNotionKeys = !!(settings.notionApiKey && settings.notionDatabaseId)
   
   const upcomingInterviews = (data.interviews || []).filter(i => i.status === 'Upcoming' && i.date >= Date.now() - 86400000).sort((a, b) => a.date - b.date)
 
@@ -82,17 +80,14 @@ export function Overview() {
     <div className="pb-10">
       <Topbar title="Overview" streakCount={streakInfo.currentStreak} />
 
-      {!hasNotionKeys && (
-        <div className="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-700/50 rounded-2xl p-6 mb-8 flex items-center justify-between gap-6 shadow-sm">
-          <div>
-            <h2 className="text-xl font-bold text-indigo-900 dark:text-indigo-300 mb-1">Welcome to LeetTrack!</h2>
-            <p className="text-indigo-800 dark:text-indigo-200 text-sm">Connect your Notion account to start auto-logging your LeetCode submissions.</p>
+      {data.syncError && (
+        <div role="alert" className="bg-[var(--warning-soft)] border border-[var(--warning)]/20 rounded-xl p-4 mb-6 flex items-center justify-between gap-4">
+          <div className="text-sm">
+            <div className="font-medium text-[var(--warning)]">Notion sync paused</div>
+            <div className="text-[var(--text-secondary)] text-xs mt-0.5">{data.syncError.message} Your progress is still saved here.</div>
           </div>
-          <button
-            onClick={() => navigate('/settings')}
-            className="shrink-0 flex items-center gap-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition-all shadow-md hover:shadow-lg active:scale-[0.98]"
-          >
-            Setup Integration <ArrowRightIcon size={16} />
+          <button onClick={() => navigate('/settings')} className="shrink-0 flex items-center gap-1.5 text-xs font-medium text-[var(--warning)]">
+            Fix in Settings <ArrowRightIcon size={14} />
           </button>
         </div>
       )}
