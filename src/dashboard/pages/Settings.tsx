@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { EyeIcon, EyeOffIcon, MonitorIcon, SunIcon, MoonIcon, DatabaseIcon, BrainIcon, CalendarIcon, AlertTriangleIcon } from 'lucide-react'
 import { useSettings, useStorageData } from '../../hooks/useStorage'
 import { generateInsight } from '../../lib/claude'
-import { TOP_COMPANIES, type StorageData } from '../../lib/types'
+import { createDefaultData } from '../../lib/storage'
 import type { Settings as SettingsType } from '../../lib/types'
 
 function InputField({
@@ -98,18 +98,7 @@ export function Settings() {
 
   async function handleResetAll() {
     if (window.confirm('Are you absolutely sure you want to reset all data? This cannot be undone.')) {
-      const emptyData: StorageData = {
-        submissions: [],
-        problems: {},
-        streak: 0,
-        lastSubmissionDate: '',
-        totalSolved: 0,
-        insight: null,
-        pendingQueue: [],
-        companyList: [...TOP_COMPANIES],
-        interviews: [],
-      }
-      await updateData(() => emptyData)
+      await updateData(() => createDefaultData())
     }
   }
 

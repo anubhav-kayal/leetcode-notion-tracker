@@ -1,50 +1,27 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { StorageData, Settings } from '../lib/types'
-
-function asStorageData(v: unknown): StorageData {
-  return v as StorageData
-}
-
-function asSettings(v: unknown): Settings {
-  return v as Settings
-}
-
-import { TOP_COMPANIES } from '../lib/types'
-
-const DEFAULT_DATA: StorageData = {
-  submissions: [],
-  problems: {},
-  streak: 0,
-  lastSubmissionDate: '',
-  totalSolved: 0,
-  insight: null,
-  pendingQueue: [],
-  companyList: [...TOP_COMPANIES],
-  interviews: [],
-}
-
-const DEFAULT_SETTINGS: Settings = {
-  notionApiKey: '',
-  notionDatabaseId: '',
-  claudeApiKey: '',
-  theme: 'system',
-}
+import {
+  DATA_KEY,
+  SETTINGS_KEY,
+  DEFAULT_SETTINGS,
+  createDefaultData,
+  migrateData,
+  mergeSettings,
+} from '../lib/storage'
 
 export function useStorageData() {
-  const [data, setData] = useState<StorageData>(DEFAULT_DATA)
+  const [data, setData] = useState<StorageData>(createDefaultData)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    chrome.storage.local.get('leetrackData').then(result => {
-      if (result.leetrackData) {
-        setData({ ...DEFAULT_DATA, ...asStorageData(result.leetrackData) })
-      }
+    chrome.storage.local.get(DATA_KEY).then(result => {
+      setData(migrateData(result[DATA_KEY]))
       setLoading(false)
     })
 
     const handler = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes.leetrackData) {
-        setData({ ...DEFAULT_DATA, ...asStorageData(changes.leetrackData.newValue) })
+      if (changes[DATA_KEY]) {
+        setData(migrateData(changes[DATA_KEY].newValue))
       }
     }
     chrome.storage.local.onChanged.addListener(handler)
@@ -52,10 +29,9 @@ export function useStorageData() {
   }, [])
 
   const updateData = useCallback(async (updater: (prev: StorageData) => StorageData) => {
-    const result = await chrome.storage.local.get('leetrackData')
-    const current = { ...DEFAULT_DATA, ...asStorageData(result.leetrackData ?? {}) }
-    const next = updater(current)
-    await chrome.storage.local.set({ leetrackData: next })
+    const result = await chrome.storage.local.get(DATA_KEY)
+    const next = updater(migrateData(result[DATA_KEY]))
+    await chrome.storage.local.set({ [DATA_KEY]: next })
     setData(next)
   }, [])
 
@@ -67,16 +43,14 @@ export function useSettings() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    chrome.storage.sync.get('leetrackSettings').then(result => {
-      if (result.leetrackSettings) {
-        setSettings({ ...DEFAULT_SETTINGS, ...asSettings(result.leetrackSettings) })
-      }
+    chrome.storage.sync.get(SETTINGS_KEY).then(result => {
+      setSettings(mergeSettings(result[SETTINGS_KEY]))
       setLoading(false)
     })
 
     const handler = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes.leetrackSettings) {
-        setSettings({ ...DEFAULT_SETTINGS, ...asSettings(changes.leetrackSettings.newValue) })
+      if (changes[SETTINGS_KEY]) {
+        setSettings(mergeSettings(changes[SETTINGS_KEY].newValue))
       }
     }
     chrome.storage.sync.onChanged.addListener(handler)
@@ -84,10 +58,9 @@ export function useSettings() {
   }, [])
 
   const updateSettings = useCallback(async (updater: (prev: Settings) => Settings) => {
-    const result = await chrome.storage.sync.get('leetrackSettings')
-    const current = { ...DEFAULT_SETTINGS, ...asSettings(result.leetrackSettings ?? {}) }
-    const next = updater(current)
-    await chrome.storage.sync.set({ leetrackSettings: next })
+    const result = await chrome.storage.sync.get(SETTINGS_KEY)
+    const next = updater(mergeSettings(result[SETTINGS_KEY]))
+    await chrome.storage.sync.set({ [SETTINGS_KEY]: next })
     setSettings(next)
   }, [])
 

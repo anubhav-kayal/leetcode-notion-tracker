@@ -69,7 +69,15 @@ export interface Interview {
   status: 'Upcoming' | 'Completed' | 'Cancelled'
 }
 
+export interface SyncError {
+  message: string
+  /** 'auth' = bad/revoked token, 'not_found' = database missing or not shared. */
+  kind: 'auth' | 'not_found' | 'other'
+  at: number
+}
+
 export interface StorageData {
+  schemaVersion: number
   submissions: Submission[]
   problems: Record<string, ProblemRecord>
   streak: number
@@ -79,6 +87,8 @@ export interface StorageData {
   pendingQueue: Submission[]
   companyList: string[]
   interviews: Interview[]
+  syncError: SyncError | null
+  lastSyncedAt: number | null
 }
 
 export const TOP_COMPANIES = [

@@ -1,48 +1,17 @@
-import type { Submission, ProblemRecord, Settings, StorageData } from '../lib/types'
+import type { Submission, ProblemRecord } from '../lib/types'
 import { syncSubmission } from '../lib/notion'
 import { NotionAuthError } from '../lib/types'
 import { updateStreak } from '../lib/streak'
 import { calculateSM2 } from '../lib/spaced-repetition'
 
-import { TOP_COMPANIES } from '../lib/types'
+import { readData, readSettings, writeData } from '../lib/storage'
 
 const RETRY_ALARM = 'retry-pending'
 const RETRY_INTERVAL_MINUTES = 3
 
-function getDefaultStorage(): StorageData {
-  return {
-    submissions: [],
-    problems: {},
-    streak: 0,
-    lastSubmissionDate: '',
-    totalSolved: 0,
-    insight: null,
-    pendingQueue: [],
-    companyList: [...TOP_COMPANIES],
-    interviews: [],
-  }
-}
-
-async function getStorage(): Promise<StorageData> {
-  const result = await chrome.storage.local.get('leetrackData')
-  if (!result.leetrackData) return getDefaultStorage()
-  return { ...getDefaultStorage(), ...(result.leetrackData as Partial<StorageData>) }
-}
-
-async function setStorage(data: StorageData): Promise<void> {
-  await chrome.storage.local.set({ leetrackData: data })
-}
-
-async function getSettings(): Promise<Settings> {
-  const result = await chrome.storage.sync.get('leetrackSettings')
-  const settings: Partial<Settings> = result.leetrackSettings ?? {}
-  return {
-    notionApiKey: settings.notionApiKey ?? '',
-    notionDatabaseId: settings.notionDatabaseId ?? '',
-    claudeApiKey: settings.claudeApiKey ?? '',
-    theme: settings.theme ?? 'system',
-  }
-}
+const getStorage = readData
+const setStorage = writeData
+const getSettings = readSettings
 
 async function processSubmission(submission: Submission): Promise<void> {
   const settings = await getSettings()
