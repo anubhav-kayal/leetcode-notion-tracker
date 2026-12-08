@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
-import { EyeIcon, EyeOffIcon, MonitorIcon, SunIcon, MoonIcon, DatabaseIcon, BrainIcon, CalendarIcon, AlertTriangleIcon } from 'lucide-react'
+import { EyeIcon, EyeOffIcon, MonitorIcon, SunIcon, MoonIcon, BrainIcon, CalendarIcon, AlertTriangleIcon } from 'lucide-react'
 import { useSettings, useStorageData } from '../../hooks/useStorage'
 import { generateInsight } from '../../lib/claude'
 import { createDefaultData } from '../../lib/storage'
 import { BackupPanel } from '../../components/BackupPanel'
+import { NotionSyncPanel } from '../../components/NotionSyncPanel'
 import type { Settings as SettingsType } from '../../lib/types'
 
 function InputField({
@@ -35,8 +36,6 @@ function InputField({
 export function Settings() {
   const { settings, loading, updateSettings } = useSettings()
   const { data, updateData } = useStorageData()
-  const [notionKey, setNotionKey] = useState(settings.notionApiKey)
-  const [notionDb, setNotionDb] = useState(settings.notionDatabaseId)
   const [claudeKey, setClaudeKey] = useState(settings.claudeApiKey)
   const [theme, setTheme] = useState<SettingsType['theme']>(settings.theme)
   const [targetCompany, setTargetCompany] = useState(settings.targetCompany || '')
@@ -47,8 +46,6 @@ export function Settings() {
 
   useEffect(() => {
     if (!loading) {
-      setNotionKey(settings.notionApiKey)
-      setNotionDb(settings.notionDatabaseId)
       setClaudeKey(settings.claudeApiKey)
       setTheme(settings.theme || 'system')
       setTargetCompany(settings.targetCompany || '')
@@ -57,17 +54,8 @@ export function Settings() {
 
   async function handleSave() {
     setSaving(true)
-    
-    let cleanDbId = notionDb.trim()
-    const match = cleanDbId.match(/[a-f0-9]{32}/i)
-    if (match) {
-      cleanDbId = match[0]
-      setNotionDb(cleanDbId)
-    }
-
-    await updateSettings(() => ({
-      notionApiKey: notionKey.trim(),
-      notionDatabaseId: cleanDbId,
+    await updateSettings(prev => ({
+      ...prev,
       claudeApiKey: claudeKey.trim(),
       theme,
       targetCompany: targetCompany.trim() || undefined,
@@ -126,38 +114,7 @@ export function Settings() {
         </div>
       </div>
 
-      <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl mb-4">
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-3">
-          <DatabaseIcon size={18} className="text-[var(--text-tertiary)]" />
-          <h2 className="text-sm font-medium text-[var(--text-primary)]">Notion Integration</h2>
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-0">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Notion API Key</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">Used to authenticate with your Notion workspace</div>
-          </div>
-          <InputField
-            value={notionKey}
-            onChange={setNotionKey}
-            placeholder="ntn_..."
-            isPassword
-            showValue={showKeys}
-          />
-        </div>
-        <div className="px-5 py-4 flex items-center justify-between border-b border-[var(--border-subtle)] last:border-0">
-          <div>
-            <div className="text-sm text-[var(--text-primary)]">Database ID</div>
-            <div className="text-xs text-[var(--text-tertiary)] mt-0.5">The ID of the table where submissions are logged</div>
-          </div>
-          <InputField
-            value={notionDb}
-            onChange={setNotionDb}
-            placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-            isPassword
-            showValue={showKeys}
-          />
-        </div>
-      </div>
+      <NotionSyncPanel data={data} updateData={updateData} />
 
       <div className="bg-[var(--surface-card)] border border-[var(--border-default)] rounded-xl mb-4">
         <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center gap-3">
