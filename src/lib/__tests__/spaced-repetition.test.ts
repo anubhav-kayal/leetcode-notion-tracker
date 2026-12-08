@@ -19,6 +19,14 @@ describe('calculateSM2', () => {
     expect(c.interval).toBe(Math.round(6 * b.easinessFactor))
   })
 
+  it('schedules Hard sooner and Easy later than Good', () => {
+    const base = calculateSM2(4, calculateSM2(4))
+    const [hard, good, easy] = [3, 4, 5].map(q => calculateSM2(q, base).interval)
+    expect(hard).toBeLessThan(good)
+    expect(good).toBeLessThan(easy)
+    expect(hard).toBeGreaterThan(base.interval)
+  })
+
   it('resets on a failed recall and never drops EF below 1.3', () => {
     let s = calculateSM2(5)
     for (let i = 0; i < 10; i++) s = calculateSM2(0, s)

@@ -12,16 +12,22 @@ export interface ReviewItem {
   sm2?: SM2State
 }
 
+/** Interval multiplier per recall quality (3 = hard, 4 = good, 5 = easy). */
+const QUALITY_FACTOR: Record<number, number> = { 3: 0.6, 4: 1, 5: 1.3 }
+
 export function calculateSM2(quality: number, previousState?: SM2State): SM2State {
   let { interval, repetition, easinessFactor } = previousState ?? { interval: 0, repetition: 0, easinessFactor: 2.5 }
 
   if (quality >= 3) {
+    // SM-2 intervals, stretched or shrunk by how the recall felt so that
+    // Hard/Good/Easy actually schedule differently (as in Anki-style SRS).
+    const factor = QUALITY_FACTOR[quality] ?? 1
     if (repetition === 0) {
       interval = 1
     } else if (repetition === 1) {
-      interval = 6
+      interval = Math.max(2, Math.round(6 * factor))
     } else {
-      interval = Math.round(interval * easinessFactor)
+      interval = Math.max(interval + 1, Math.round(interval * easinessFactor * factor))
     }
     repetition++
   } else {
